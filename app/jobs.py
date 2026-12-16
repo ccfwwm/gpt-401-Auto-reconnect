@@ -15,11 +15,13 @@ from .engine import (
     STEPS_CONVERT,
     STEPS_LOGIN,
     STEPS_REDEEM,
+    STEPS_SUB2,
     ReauthError,
     reauth_account,
 )
 from .formats import collect_outputs, sub2_merged_document
 from .parsing import AccountLine
+from .sub2api import Sub2Error, credentials_from_reauth
 from .upstream import UpstreamClient, UpstreamError
 
 PENDING = "pending"
@@ -30,6 +32,7 @@ ERROR = "error"
 MODE_REAUTH = "reauth"
 MODE_REDEEM = "redeem"
 MODE_CONVERT = "convert"
+MODE_SUB2 = "sub2"
 
 
 def step_labels(mode: str) -> list[tuple[str, str]]:
@@ -37,6 +40,8 @@ def step_labels(mode: str) -> list[tuple[str, str]]:
         return list(STEPS_CONVERT)
     if mode == MODE_REDEEM:
         return list(STEPS_REDEEM)
+    if mode in {MODE_SUB2, "sub2"}:
+        return list(STEPS_SUB2)
     return list(STEPS_LOGIN)
 
 
@@ -57,6 +62,7 @@ class AccountState:
     message: str = "排队中"
     plan_type: str = ""
     cached: bool = False
+    account_id: int = 0
     started_at: float = 0.0
     finished_at: float = 0.0
     steps: list[StepState] = field(default_factory=list)
@@ -91,6 +97,7 @@ class AccountState:
     def snapshot(self) -> dict:
         return {
             "email": self.email,
+            "account_id": self.account_id,
             "status": self.status,
             "message": self.message,
             "plan_type": self.plan_type,
@@ -127,6 +134,7 @@ class Job:
     finished_at: float = 0.0
     redeem_text: str = ""
     redeem_cache: dict = field(default_factory=dict)
+    sub2_items: list[dict] = field(default_factory=list)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     @property
@@ -278,10 +286,41 @@ class JobManager:
             self.jobs[job.job_id] = job
         return job
 
+    def create_sub2_job(
+        self,
+        items: list[dict],
+        *,
+        client,
+        owner_ip: str = "",
+        errors: list[str] | None = None,
+    ) -> Job:
+        """items: [{email, account_id, account_status, line, error}] -> 重登并写回 sub2api。"""
+        job = Job(
+            job_id=uuid.uuid4().hex,
+            created_at=time.time(),
+            mode=MODE_SUB2,
+            owner_ip=str(owner_ip or ""),
+            errors=list(errors or []),
+            sub2_items=list(items),
+        )
+        for item in items:
+            line = item.get("line")
+            email = str(item.get("email") or (line.email if line else ""))
+            state = AccountState(
+                email=email,
+                mode=MODE_SUB2,
+                account_id=int(item.get("account_id") or 0),
+            )
+            state.begin_steps(step_labels(MODE_SUB2))
+            job.accounts.append(state)
+        with self.lock:
+            self.jobs[job.job_id] = job
+        self.executor.submit(self._run_sub2_job, job, items, client)
+        return job
+
     def get(self, job_id: str) -> Job | None:
         with self.lock:
             return self.jobs.get(str(job_id or ""))
-
     def cleanup(self) -> int:
         deadline = time.time() - max(
             self.settings.job_ttl_seconds,
@@ -384,6 +423,120 @@ class JobManager:
         with job.lock:
             job.redeem_cache[kind] = result
         return result
+
+    def _run_sub2_job(
+        self,
+        job: Job,
+        items: list[dict],
+        client,
+    ) -> None:
+        def fail(state: AccountState, message: str) -> None:
+            with job.lock:
+                state.status = ERROR
+                state.message = message
+                state.finished_at = time.time()
+                state.finish_steps(failed=True)
+
+        for item, state in zip(items, job.accounts, strict=True):
+            line = item.get("line")
+            blocked_reason = str(item.get("error") or "").strip()
+            if line is None:
+                if not blocked_reason:
+                    blocked_reason = "缺少可解析的账号备注"
+                with job.lock:
+                    state.status = ERROR
+                    state.message = blocked_reason
+                    state.started_at = time.time()
+                    state.finished_at = state.started_at
+                    if state.steps:
+                        state.steps[0].status = ERROR
+                        state.steps[0].at = state.started_at
+                        state.steps[0].message = blocked_reason
+                    state.finish_steps(failed=True)
+                continue
+
+            with job.lock:
+                state.status = RUNNING
+                state.started_at = time.time()
+                state.message = "已读取备注账号信息"
+                state.mark("read", "已读取备注账号信息")
+
+            self._wait_slot()
+
+            def on_step(key: str, message: str = "", state=state) -> None:
+                with job.lock:
+                    state.mark(key, message)
+                    state.message = message or state.message
+
+            try:
+                result = reauth_account(line, self.settings, on_step=on_step)
+            except ReauthError as exc:
+                fail(state, str(exc))
+                continue
+            except Exception as exc:  # noqa: BLE001 - 兜底，避免线程崩溃
+                fail(state, f"内部错误：{type(exc).__name__}")
+                continue
+
+            self.cache.put(
+                line.email,
+                payloads=result["payloads"],
+                plan_type=str(result.get("plan_type") or ""),
+                account_id=str(result.get("account_id") or ""),
+                expires_at=str(result.get("expires_at") or ""),
+            )
+            try:
+                credentials = credentials_from_reauth(result)
+            except Sub2Error as exc:
+                fail(state, f"重登成功但凭证组装失败：{exc}")
+                continue
+
+            with job.lock:
+                state.mark("build", "已生成新凭证")
+                state.mark("write", "正在写入 sub2api")
+                state.message = "正在写回 sub2api"
+            try:
+                client.update_credentials(int(item.get("account_id") or 0), credentials)
+            except Sub2Error as exc:
+                fail(state, f"重登成功但写回 sub2api 失败：{exc}")
+                continue
+
+            with job.lock:
+                state.mark("write", "凭证已写回 sub2api")
+                state.mark("recover", "检查调度状态")
+                state.message = "正在恢复调度状态"
+            needs_recover = str(item.get("account_status") or "") == "error"
+            try:
+                if needs_recover:
+                    client.clear_error(int(item.get("account_id") or 0))
+            except Sub2Error as exc:
+                with job.lock:
+                    state.plan_type = str(result.get("plan_type") or "")
+                fail(state, f"凭证已写回，但清除错误状态失败：{exc}")
+                continue
+
+            with job.lock:
+                state.mark(
+                    "recover",
+                    "已清除错误状态" if needs_recover else "账号无需恢复",
+                )
+                state.plan_type = str(result.get("plan_type") or "")
+                state.status = DONE
+                state.message = (
+                    "重登成功，已写回 sub2api 并恢复调度"
+                    if needs_recover
+                    else "重登成功，已写回 sub2api"
+                )
+                state.finished_at = time.time()
+                state.finish_steps()
+
+        ok = sum(
+            1
+            for state in job.accounts
+            if state.status == DONE
+        )
+        with job.lock:
+            job.outputs = {"source": "sub2", "count": ok}
+            job.finished_at = time.time()
 
     def _run_job(self, job: Job, accounts: list[AccountLine]) -> None:
         for account, state in zip(accounts, job.accounts, strict=True):

@@ -1,0 +1,395 @@
+"""Sub2 管理接口：配置、账号列表、备注同步、导出与一键重登写回（假客户端）。"""
+
+from __future__ import annotations
+
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+from fastapi.testclient import TestClient
+
+from app import main as site
+from app.admin_auth import AdminStore
+from app.sub2store import Sub2ConfigStore
+
+SECRET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+URL = "http://23.148.180.244:28017/api/plus/v4/getcode?id={email}"
+LINE = "err@b.com----SuperSecret123----{secret}----{url}"
+
+
+def note_line(email="a@b.com", password="pw-A", secret=SECRET, url=URL):
+    return f"{email}----{password}----{secret}----{url.format(email=email)}"
+
+
+def fake_reauth_result(email="err@b.com"):
+    return {
+        "email": email,
+        "plan_type": "plus",
+        "account_id": "acct-1",
+        "expires_at": "2026-12-17T00:00:00Z",
+        "payloads": {
+            "sub2api": {
+                "exported_at": "2026-12-16T00:00:00Z",
+                "proxies": [],
+                "accounts": [
+                    {
+                        "name": email,
+                        "platform": "openai",
+                        "type": "oauth",
+                        "credentials": {
+                            "access_token": "new-access",
+                            "refresh_token": "new-refresh",
+                            "id_token": "new-id",
+                            "chatgpt_account_id": "acct-1",
+                            "chatgpt_user_id": "user-1",
+                            "email": email,
+                            "plan_type": "plus",
+                            "expires_at": "2026-12-17T00:00:00Z",
+                            "expires_in": 3600,
+                        },
+                    }
+                ],
+            }
+        },
+    }
+
+
+class FakeSub2Client:
+    def __init__(self, accounts):
+        self.accounts = accounts
+        self.updated_notes = []
+        self.updated_credentials = []
+        self.cleared = []
+
+    def list_accounts(self, *, group_id=0, status="", search="", page_size=100):
+        result = list(self.accounts)
+        if status:
+            result = [item for item in result if item.get("status") == status]
+        return result
+
+    def update_notes(self, account_id, notes):
+        self.updated_notes.append((account_id, notes))
+        for item in self.accounts:
+            if item["id"] == account_id:
+                item["notes"] = notes
+        return {"id": account_id}
+
+    def update_credentials(self, account_id, credentials):
+        self.updated_credentials.append((account_id, credentials))
+        return {"id": account_id}
+
+    def clear_error(self, account_id):
+        self.cleared.append(account_id)
+        for item in self.accounts:
+            if item["id"] == account_id:
+                item["status"] = "active"
+        return {"id": account_id}
+
+    def test_connection(self, group_id=0):
+        return {
+            "ok": True,
+            "groups": [{"id": 75, "name": "codex-高智分组", "platform": "openai", "status": "active"}],
+            "groups_allowed": True,
+            "total": len(self.accounts),
+            "group_id": group_id,
+            "warnings": [],
+        }
+
+
+class Sub2EndpointTests(unittest.TestCase):
+    def setUp(self):
+        site.submit_limiter.hits.clear()
+        site.api_limiter.hits.clear()
+        site.login_limiter.hits.clear()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.orig_store = site.sub2_store
+        self.orig_admin_store = site.admin_store
+        self.orig_interval = site.manager.settings.auth_min_interval_seconds
+        site.manager.settings.auth_min_interval_seconds = 0
+        site.manager._last_auth_at = 0.0
+        site.admin_store = AdminStore(
+            Path(self.tmp.name) / "admins.json",
+            bootstrap_username="admin",
+            bootstrap_password="test-admin-pass",
+        )
+        site.admin_store.ensure_initialized()
+        site.sub2_store = Sub2ConfigStore(Path(self.tmp.name) / "sub2_config.json")
+        site.sub2_store.save(
+            base_url="https://sub2.example.com",
+            admin_key="adm_sc_test_secret_key_123456",
+            group_id=75,
+        )
+        self.fake = FakeSub2Client(
+            [
+                {
+                    "id": 101,
+                    "name": "a@b.com",
+                    "status": "active",
+                    "schedulable": True,
+                    "group_ids": [75],
+                    "credentials": {"email": "a@b.com"},
+                    "extra": {"email": "a@b.com"},
+                    "notes": note_line("a@b.com"),
+                },
+                {
+                    "id": 102,
+                    "name": "err@b.com",
+                    "status": "error",
+                    "schedulable": True,
+                    "group_ids": [75],
+                    "credentials": {"email": "err@b.com"},
+                    "extra": {"email": "err@b.com"},
+                    "notes": "",
+                },
+                {
+                    "id": 103,
+                    "name": "err2@b.com",
+                    "status": "error",
+                    "schedulable": True,
+                    "group_ids": [75],
+                    "credentials": {"email": "err2@b.com"},
+                    "extra": {"email": "err2@b.com"},
+                    "notes": note_line("err2@b.com"),
+                },
+                {
+                    "id": 104,
+                    "name": "nonotes@b.com",
+                    "status": "active",
+                    "schedulable": True,
+                    "group_ids": [75],
+                    "credentials": {"email": "nonotes@b.com"},
+                    "extra": {"email": "nonotes@b.com"},
+                    "notes": "",
+                },
+            ]
+        )
+        self.patcher = mock.patch.object(
+            site,
+            "_sub2_client",
+            return_value=(
+                self.fake,
+                {
+                    "base_url": "https://sub2.example.com",
+                    "admin_key": "adm_sc_test_secret_key_123456",
+                    "group_id": 75,
+                },
+            ),
+        )
+        self.patcher.start()
+        self.client = TestClient(site.app)
+        login = self.client.post(
+            "/api/auth/login",
+            json={"username": "admin", "password": "test-admin-pass"},
+        )
+        self.assertEqual(login.status_code, 200, login.text)
+        self.token = self.client.get("/api/session").json()["token"]
+        self.headers = {"X-REAUTH-TOKEN": self.token}
+
+    def tearDown(self):
+        self.patcher.stop()
+        site.sub2_store = self.orig_store
+        site.admin_store = self.orig_admin_store
+        site.manager.settings.auth_min_interval_seconds = self.orig_interval
+        self.tmp.cleanup()
+
+    def wait_job(self, job_id, timeout=5.0):
+        deadline = time.time() + timeout
+        snapshot = {}
+        while time.time() < deadline:
+            snapshot = self.client.get(f"/api/job/{job_id}").json()
+            if snapshot.get("finished"):
+                return snapshot
+            time.sleep(0.05)
+        self.fail(f"job did not finish: {snapshot}")
+
+    def test_sub2_endpoints_require_session_token(self):
+        resp = self.client.get("/api/sub2/settings")
+        self.assertEqual(resp.status_code, 403)
+        resp = self.client.post("/api/sub2/accounts", json={"group_id": 75})
+        self.assertEqual(resp.status_code, 403)
+
+    def test_settings_mask_and_save(self):
+        resp = self.client.get("/api/sub2/settings", headers=self.headers)
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["key_configured"])
+        self.assertNotIn("adm_sc_test_secret_key_123456", resp.text)
+        self.assertEqual(body["group_id"], 75)
+
+        resp = self.client.post(
+            "/api/sub2/settings",
+            json={
+                "base_url": "https://code.aicodeme.xyz/",
+                "admin_key": "adm_sc_brand_new_secret_987654",
+                "group_id": 75,
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertEqual(data["base_url"], "https://code.aicodeme.xyz")
+        self.assertNotIn("adm_sc_brand_new_secret_987654", resp.text)
+        self.assertEqual(site.sub2_store.get()["admin_key"], "adm_sc_brand_new_secret_987654")
+
+    def test_settings_reject_bad_base_url(self):
+        resp = self.client.post(
+            "/api/sub2/settings",
+            json={"base_url": "not-a-url", "admin_key": "adm_sc_x", "group_id": 0},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 422)
+
+    def test_accounts_summary_and_masking(self):
+        resp = self.client.post(
+            "/api/sub2/accounts",
+            json={"group_id": 75},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertEqual(data["summary"]["total"], 4)
+        self.assertEqual(data["summary"]["error"], 2)
+        self.assertEqual(data["summary"]["missing_notes"], 2)
+        self.assertEqual(data["summary"]["can_relogin"], 2)
+        by_id = {item["id"]: item for item in data["accounts"]}
+        self.assertTrue(by_id[101]["can_relogin"])
+        self.assertFalse(by_id[102]["can_relogin"])
+        self.assertEqual(by_id[102]["notes_state"], "empty")
+        self.assertNotIn("pw-A", resp.text)
+        self.assertNotIn(SECRET, resp.text)
+
+    def test_sync_notes_updates_by_email_and_reports(self):
+        line_101 = note_line("a@b.com")
+        line_102 = note_line("err@b.com", password="new-pass")
+        unknown = note_line("unknown@b.com")
+        text = "\n".join([line_101, line_102, unknown, "坏行"])
+        resp = self.client.post(
+            "/api/sub2/notes/sync",
+            json={"text": text, "group_id": 75},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertEqual(data["summary"]["updated"], 1)
+        self.assertEqual(data["summary"]["unchanged"], 1)
+        self.assertEqual(data["summary"]["no_match"], 1)
+        self.assertEqual(data["summary"]["failed"], 0)
+        self.assertEqual(len(data["errors"]), 1)
+        self.assertEqual(self.fake.updated_notes, [(102, line_102)])
+        self.assertEqual(self.fake.accounts[1]["notes"], line_102)
+        actions = {item["email"]: item["action"] for item in data["items"]}
+        self.assertEqual(actions["a@b.com"], "unchanged")
+        self.assertEqual(actions["err@b.com"], "updated")
+        self.assertEqual(actions["unknown@b.com"], "no_match")
+
+    def test_sync_notes_preserves_existing_note_text(self):
+        self.fake.accounts[0]["notes"] = "原有管理员备注"
+        resp = self.client.post(
+            "/api/sub2/notes/sync",
+            json={"text": note_line("a@b.com"), "group_id": 75},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        updated = self.fake.accounts[0]["notes"]
+        self.assertTrue(updated.startswith("原有管理员备注"))
+        self.assertIn("===GPT401-ACCOUNT===", updated)
+
+    def test_export_notes_lines(self):
+        resp = self.client.post(
+            "/api/sub2/notes/export",
+            json={"group_id": 75},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertEqual(data["count"], 2)
+        self.assertIn(note_line("a@b.com"), data["text"])
+        self.assertIn(note_line("err2@b.com"), data["text"])
+        self.assertEqual(data["without_notes"], 2)
+        self.assertEqual(data["total_accounts"], 4)
+
+    def test_relogin_writes_credentials_and_clears_error(self):
+        expected_epoch = int(
+            datetime(2026, 12, 17, tzinfo=timezone.utc).timestamp()
+        )
+        with mock.patch(
+            "app.jobs.reauth_account",
+            return_value=fake_reauth_result("err2@b.com"),
+        ) as reauth:
+            resp = self.client.post(
+                "/api/sub2/relogin",
+                json={"account_ids": [103], "group_id": 75, "only_error": False},
+                headers=self.headers,
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            snap = resp.json()
+            self.assertEqual(snap["mode"], "sub2")
+            self.assertEqual(snap["total"], 1)
+            finished = self.wait_job(snap["job_id"])
+        self.assertTrue(finished["finished"])
+        self.assertEqual(finished["ok"], 1)
+        self.assertEqual(finished["failed"], 0)
+        steps = finished["accounts"][0]["steps"]
+        self.assertTrue(all(step["status"] == "done" for step in steps))
+        labels = [step["label"] for step in steps]
+        self.assertIn("写回 Sub2", labels)
+        self.assertIn("恢复调度状态", labels)
+        reauth.assert_called_once()
+        self.assertEqual(len(self.fake.updated_credentials), 1)
+        account_id, credentials = self.fake.updated_credentials[0]
+        self.assertEqual(account_id, 103)
+        self.assertEqual(credentials["access_token"], "new-access")
+        self.assertEqual(credentials["refresh_token"], "new-refresh")
+        self.assertEqual(credentials["expires_at"], expected_epoch)
+        self.assertNotIn("expires_in", credentials)
+        self.assertEqual(self.fake.cleared, [103])
+
+    def test_relogin_blocks_missing_notes_without_calling_network(self):
+        with mock.patch(
+            "app.jobs.reauth_account",
+            return_value=fake_reauth_result("err2@b.com"),
+        ) as reauth:
+            resp = self.client.post(
+                "/api/sub2/relogin",
+                json={"group_id": 75, "only_error": True},
+                headers=self.headers,
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            snap = resp.json()
+            self.assertEqual(snap["total"], 2)
+            finished = self.wait_job(snap["job_id"])
+        self.assertEqual(finished["ok"], 1)
+        self.assertEqual(finished["failed"], 1)
+        by_id = {item["account_id"]: item for item in finished["accounts"]}
+        self.assertEqual(by_id[102]["status"], "error")
+        self.assertIn("缺少账号备注", by_id[102]["message"])
+        self.assertEqual(by_id[103]["status"], "done")
+        self.assertEqual(reauth.call_count, 1)
+        self.assertEqual(self.fake.cleared, [103])
+
+    def test_relogin_writeback_failure_does_not_clear_error(self):
+        with mock.patch(
+            "app.jobs.reauth_account",
+            return_value=fake_reauth_result("err2@b.com"),
+        ), mock.patch.object(
+            self.fake,
+            "update_credentials",
+            side_effect=site.Sub2Error("HTTP 403：账户字段未授权", status=403),
+        ):
+            resp = self.client.post(
+                "/api/sub2/relogin",
+                json={"account_ids": [103], "group_id": 75},
+                headers=self.headers,
+            )
+            snap = resp.json()
+            finished = self.wait_job(snap["job_id"])
+        self.assertEqual(finished["failed"], 1)
+        self.assertIn("写回 sub2api 失败", finished["accounts"][0]["message"])
+        self.assertEqual(self.fake.cleared, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

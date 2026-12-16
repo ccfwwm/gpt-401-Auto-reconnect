@@ -42,6 +42,7 @@
   .tab.is-active{color:#0c1020}
   .tab.is-active.is-blue{background:linear-gradient(135deg,#4a9cff,#6cc0ff);box-shadow:0 8px 22px #4a9cff33}
   .tab.is-active.is-gold{background:linear-gradient(135deg,#f5c453,#ffb02e);box-shadow:0 8px 22px #f5c45333}
+  .tab.is-active.is-teal{background:linear-gradient(135deg,#39d98a,#5eead4);box-shadow:0 8px 22px #39d98a33}
   .tab.is-active .t-sub{opacity:.72}
   .pane{border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:20px}
   .pane h2{margin:0 0 4px;font-size:18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -140,6 +141,34 @@
     border:1px solid #f5c45355;background:#1a1a2b;border-radius:999px;padding:6px 12px
   }
   .gh-slot.is-ready{display:inline-flex}
+  /* Sub2 管理 */
+  .settings-grid{display:grid;grid-template-columns:2fr 2fr 1.2fr;gap:12px;margin-bottom:4px}
+  @media(max-width:760px){.settings-grid{grid-template-columns:1fr}}
+  .field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
+  input[type=text],input[type=password],select.s2-input{
+    width:100%;border-radius:10px;padding:9px 12px;background:#0e1425;border:1px solid var(--line);
+    color:var(--text);font-size:13px;outline:none
+  }
+  input:focus,select.s2-input:focus{border-color:#4a9cff88}
+  .sub2-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+  .mini-btn{
+    border:1px solid var(--line);background:#121a2d;color:var(--muted);border-radius:9px;
+    padding:6px 12px;font-size:12px;cursor:pointer
+  }
+  .mini-btn:hover{color:var(--text);border-color:#3a4770}
+  .sub2-scroll{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:12px;margin-top:12px}
+  .sub2-table{width:100%;border-collapse:collapse;font-size:13px}
+  .sub2-table th,.sub2-table td{padding:8px 10px;border-bottom:1px solid #1e2740;text-align:left;vertical-align:middle}
+  .sub2-table tr:last-child td{border-bottom:none}
+  .sub2-table th{color:var(--muted);font-weight:500;font-size:12px;background:#121a2d;position:sticky;top:0}
+  .sub2-table td.mail{font-family:ui-monospace,Consolas,monospace;word-break:break-all}
+  .sub2-table td.preview{color:var(--muted);font-size:11px;font-family:ui-monospace,Consolas,monospace;word-break:break-all;max-width:260px}
+  .checkbox-cell{width:34px}
+  .sub2-notes-area{min-height:120px}
+  .sub2-sync-list{margin-top:12px;padding:0;list-style:none}
+  .sub2-sync-list li{border-radius:10px;background:#121a2d;border:1px solid #1e2740;padding:8px 12px;margin-bottom:8px;font-size:13px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .admin-box{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .admin-name{color:var(--muted);font-size:13px}
 </style>
 </head>
 <body>
@@ -151,6 +180,10 @@
         <h1 id="siteName">GPT-401 自动重连</h1>
         <div class="sub">邮箱----密码----2fa 直接换全新文件 · 专治 401 · 不接手机号</div>
       </div>
+    </div>
+    <div class="admin-box">
+      <span class="admin-name" id="adminName"></span>
+      <button class="mini-btn" id="logoutBtn" type="button">退出登录</button>
     </div>
   </header>
 
@@ -167,6 +200,10 @@
     <button class="tab is-gold is-active" type="button" data-mode="redeem">
       🧾 卡密兑换
       <span class="t-sub">贴卡密直接兑换成品 · 自选 CPA / Sub2 / Cockpit</span>
+    </button>
+    <button class="tab is-teal" type="button" data-mode="sub2">
+      🔗 Sub2 管理
+      <span class="t-sub">同步备注 · 一键重登错误账号并写回</span>
     </button>
   </nav>
 
@@ -221,6 +258,84 @@
     </div>
   </section>
 
+  <!-- Sub2 管理 -->
+  <section class="pane hidden" id="pane-sub2">
+    <h2>🔗 Sub2 管理</h2>
+    <div class="tip">
+      使用 sub2api「系统设置 → 安全 → 管理员访问密钥」创建的受限 Key（仅授权目标分组）。
+      备注按 <code class="k">邮箱----密码----2fa----取码链接</code> 格式保存；重登成功后自动写回新凭证并恢复错误状态。
+    </div>
+    <div class="settings-grid">
+      <label class="field">sub2api 地址
+        <input id="sub2-base" type="text" placeholder="https://code.aicodeme.xyz" autocomplete="off" />
+      </label>
+      <label class="field">管理 Key（adm_sc_ 开头）
+        <input id="sub2-key" type="password" placeholder="留空保持已保存的 Key" autocomplete="new-password" />
+      </label>
+      <label class="field">默认分组
+        <select id="sub2-group" class="s2-input"><option value="0">全部授权分组</option></select>
+      </label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn blue" id="sub2-save" type="button">保存设置</button>
+      <button class="btn gold" id="sub2-test" type="button">测试连接</button>
+      <button class="mini-btn" id="sub2-clear-key" type="button">清除已保存 Key</button>
+      <span class="status" id="sub2-setting-status" style="margin-top:0"></span>
+    </div>
+
+    <h2 style="margin-top:22px;font-size:16px">📋 分组账号</h2>
+    <div class="sub2-filters">
+      <input id="sub2-search" class="s2-input" type="text" placeholder="搜索邮箱 / 名称" style="max-width:220px;width:auto" />
+      <select id="sub2-status-filter" class="s2-input" style="max-width:170px;width:auto">
+        <option value="">全部状态</option>
+        <option value="error">仅错误 (error)</option>
+        <option value="missing">缺少账号备注</option>
+        <option value="notes_ok">备注可重登</option>
+      </select>
+      <button class="mini-btn" id="sub2-refresh" type="button">刷新账号列表</button>
+      <button class="mini-btn" id="sub2-select-error" type="button">勾选错误账号</button>
+      <button class="mini-btn" id="sub2-select-none" type="button">取消勾选</button>
+      <span class="status" id="sub2-list-status" style="margin:0"></span>
+    </div>
+    <div class="sub2-scroll">
+      <table class="sub2-table">
+        <thead>
+          <tr><th class="checkbox-cell"></th><th>邮箱 / 名称</th><th>状态</th><th>备注</th><th>ID</th></tr>
+        </thead>
+        <tbody id="sub2-account-rows">
+          <tr><td colspan="5" style="color:var(--muted)">保存设置后点击「刷新账号列表」</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 style="margin-top:22px;font-size:16px">📝 同步备注</h2>
+    <div class="tip">
+      粘贴原始账号行（一行一个：<code class="k">邮箱----密码----2fa----取码链接</code>），按邮箱匹配分组内账号并写入备注；其它备注文字会保留。
+    </div>
+    <textarea id="text-sub2-notes" class="sub2-notes-area" placeholder="user@icloud.com----password----ABCDEFGHIJKLMNOPQRSTUVWXYZ234567----http://.../getcode?id=user@icloud.com"></textarea>
+    <div class="row">
+      <button class="btn blue" id="sub2-sync" type="button">同步备注到 Sub2</button>
+      <button class="mini-btn" id="sub2-export" type="button">一键读取备注账号行</button>
+      <span class="status" id="sub2-sync-status"></span>
+    </div>
+    <ul class="sub2-sync-list hidden" id="sub2-sync-result"></ul>
+
+    <h2 style="margin-top:22px;font-size:16px">🚀 一键重登</h2>
+    <div class="tip">
+      读取备注里的账号信息完成协议重登，成功后写回 sub2api 新凭证；状态为 error 的账号会自动清除错误状态恢复调度。
+    </div>
+    <div class="row" style="margin-top:0">
+      <button class="btn gold" id="sub2-relogin-error" type="button">一键重登错误账号</button>
+      <button class="btn blue" id="sub2-relogin-selected" type="button">重登勾选账号</button>
+      <span class="status" id="status-sub2"></span>
+    </div>
+    <div class="progress hidden" id="progress-sub2">
+      <div class="bar"><i></i></div>
+      <ul class="accounts"></ul>
+      <div class="downloads hidden"></div>
+    </div>
+  </section>
+
   <footer>GPT-401 自动重连 · 结果仅保存在内存，任务过期自动销毁 · 请勿用于任何违规用途</footer>
 </div>
 
@@ -252,6 +367,7 @@
 const modeOutputs = {
   reauth: ["sub2-merged", "sub2-single"],
   redeem: ["cpa", "sub2-merged", "sub2-single", "cockpit"],
+  sub2: [],
 };
 const outputLabels = {
   "cpa": ["CPA 文件", "单个邮箱一个 json"],
@@ -265,19 +381,32 @@ let currentJob = "";
 let timer = null;
 let redeemInput = "auto";
 let sessionToken = "";
+let sub2Settings = null;
+let sub2Accounts = [];
+let sub2Selected = new Set();
+let sub2Initialized = false;
+let sub2FinishedJob = "";
 
 const $ = (id) => document.getElementById(id);
+
+function esc(value){
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
+}
 
 function showPane(mode){
   currentMode = mode;
   document.querySelectorAll("#tabs .tab").forEach((tab) => {
     tab.classList.toggle("is-active", tab.dataset.mode === mode);
   });
-  ["reauth","redeem"].forEach((m) => $("pane-" + m).classList.toggle("hidden", m !== mode));
+  ["reauth","redeem","sub2"].forEach((m) => $("pane-" + m).classList.toggle("hidden", m !== mode));
+  if (mode === "sub2") initSub2();
 }
 
 function selectedOutputs(mode){
   if (mode === "reauth") return modeOutputs.reauth;
+  if (mode === "sub2") return [];
   const picked = [...$("checks-redeem").querySelectorAll("input:checked")].map((el) => el.value);
   return picked.length ? picked : modeOutputs.redeem;
 }
@@ -302,7 +431,7 @@ function renderSnapshot(mode, snap){
   pane.querySelector(".accounts").innerHTML = snap.accounts.map((item) => {
     const icon = STATUS_ICON[item.status] || "○";
     const pill = item.status === "done"
-      ? `<span class="pill ok">成功${item.plan_type ? " · " + item.plan_type : ""}</span>`
+      ? `<span class="pill ok">成功${item.plan_type ? " · " + esc(item.plan_type) : ""}</span>`
       : item.status === "error"
         ? '<span class="pill bad">失败</span>'
         : '<span class="pill">进行中</span>';
@@ -311,9 +440,9 @@ function renderSnapshot(mode, snap){
     return `<li>
       <div class="acc-top">
         <span class="dot ${item.status}"></span>
-        <span class="acc-mail">${item.email}</span>
+        <span class="acc-mail">${esc(item.email)}</span>
         ${pill}${cachePill}${time}
-        <span class="acc-msg">${icon} ${item.message || ""}</span>
+        <span class="acc-msg">${icon} ${esc(item.message || "")}</span>
       </div>
       <div class="steps-head">${renderSteps(item)}</div>
     </li>`;
@@ -330,6 +459,13 @@ function renderSnapshot(mode, snap){
   }
   status.textContent = `完成：成功 ${snap.ok}，失败 ${snap.failed}，总耗时 ${snap.elapsed || 0}s`;
   status.className = "status " + (snap.ok ? "ok" : "error");
+  if (mode === "sub2"){
+    if (sub2FinishedJob !== snap.job_id){
+      sub2FinishedJob = snap.job_id;
+      setTimeout(() => { if (sub2Initialized) loadSub2Accounts().catch(() => {}); }, 400);
+    }
+    return;
+  }
   const box = pane.querySelector(".downloads");
   box.innerHTML = "";
   selectedOutputs(mode).forEach((kind) => {
@@ -344,6 +480,10 @@ function renderSnapshot(mode, snap){
 
 async function poll(mode){
   const resp = await fetch(`/api/job/${currentJob}`);
+  if (resp.status === 401){
+    window.location.href = "/login";
+    return;
+  }
   const snap = await resp.json();
   renderSnapshot(mode, snap);
   if (snap.finished && timer){ clearInterval(timer); timer = null; }
@@ -378,6 +518,7 @@ async function postJson(url, body){
       body: JSON.stringify(body),
     });
   }
+  if (resp.status === 401) window.location.href = "/login";
   return resp;
 }
 
@@ -409,6 +550,263 @@ async function startRun(mode){
     status.className = "status error";
   }finally{
     btn.disabled = false;
+  }
+}
+
+/* ---------- Sub2 管理 ---------- */
+async function authFetch(url, options={}){
+  let token = await ensureToken(false);
+  const baseHeaders = options.headers || {};
+  let resp = await fetch(url, {
+    ...options,
+    headers: {...baseHeaders, "X-REAUTH-TOKEN": token},
+    cache: "no-store",
+  });
+  if (resp.status === 403){
+    token = await ensureToken(true);
+    resp = await fetch(url, {
+      ...options,
+      headers: {...baseHeaders, "X-REAUTH-TOKEN": token},
+      cache: "no-store",
+    });
+  }
+  if (resp.status === 401) window.location.href = "/login";
+  return resp;
+}
+
+async function sub2Json(url, body){
+  const resp = await authFetch(url, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body || {}),
+  });
+  let data = {};
+  try { data = await resp.json(); } catch(err) { data = {}; }
+  if (!resp.ok) throw new Error(data.detail || "请求失败");
+  return data;
+}
+
+function setStatus(id, text, cls){
+  const el = $(id);
+  el.textContent = text || "";
+  el.className = "status" + (cls ? " " + cls : "");
+}
+
+function sub2GroupId(){
+  return Number($("sub2-group").value || 0);
+}
+
+function applySub2Groups(groups, preferred){
+  const sel = $("sub2-group");
+  const current = Number(preferred ?? (sel.value || (sub2Settings && sub2Settings.group_id) || 0));
+  let html = '<option value="0">全部授权分组</option>';
+  const seen = new Set();
+  (groups || []).forEach((g) => {
+    const id = Number(g.id || 0);
+    if (!id) return;
+    seen.add(id);
+    html += `<option value="${id}">${esc(g.name || ("分组 " + id))}（#${id}）</option>`;
+  });
+  if (current > 0 && !seen.has(current)) html += `<option value="${current}">分组 #${current}</option>`;
+  sel.innerHTML = html;
+  sel.value = String(current > 0 ? current : 0);
+}
+
+async function loadSub2Settings(){
+  const resp = await authFetch("/api/sub2/settings");
+  const data = await resp.json();
+  if (!resp.ok) throw new Error(data.detail || "读取设置失败");
+  sub2Settings = data;
+  $("sub2-base").value = data.base_url || "";
+  $("sub2-key").value = "";
+  $("sub2-key").placeholder = data.key_configured
+    ? `已保存：${data.key_masked}（留空保持不变）`
+    : "adm_sc_...";
+  applySub2Groups([], data.group_id || 0);
+  if (data.key_configured){
+    setStatus("sub2-setting-status", `已配置${data.base_url ? "：" + data.base_url : ""}`, "ok");
+  } else {
+    setStatus("sub2-setting-status", "请填写地址和受限管理 Key 后保存", "");
+  }
+  return data;
+}
+
+async function saveSub2Settings(clearKey){
+  const base = $("sub2-base").value.trim();
+  const key = $("sub2-key").value.trim();
+  if (!base) throw new Error("请填写 sub2api 地址");
+  if (!clearKey && !key && !(sub2Settings && sub2Settings.key_configured)) throw new Error("请填写管理 Key");
+  setStatus("sub2-setting-status", "保存中…", "");
+  const data = await sub2Json("/api/sub2/settings", {
+    base_url: base,
+    admin_key: clearKey ? "" : key,
+    group_id: Number($("sub2-group").value || 0),
+    clear_key: !!clearKey,
+  });
+  sub2Settings = data;
+  $("sub2-key").value = "";
+  $("sub2-key").placeholder = data.key_configured
+    ? `已保存：${data.key_masked}（留空保持不变）`
+    : "adm_sc_...";
+  setStatus("sub2-setting-status", clearKey ? "已清除保存的 Key" : "设置已保存", "ok");
+  return data;
+}
+
+async function testSub2(){
+  setStatus("sub2-setting-status", "测试连接中…", "");
+  const result = await sub2Json("/api/sub2/test", {group_id: Number($("sub2-group").value || 0)});
+  if (result.settings) sub2Settings = result.settings;
+  const preferred = Number($("sub2-group").value || 0)
+    || Number((sub2Settings && sub2Settings.group_id) || 0)
+    || Number(result.group_id || 0);
+  applySub2Groups(result.groups || [], preferred);
+  const groupInfo = result.group_id ? `分组 #${result.group_id}` : "全部授权分组";
+  const warn = (result.warnings || []).length ? "；" + result.warnings.join("；") : "";
+  setStatus("sub2-setting-status", `连接成功：${groupInfo}，可见账号 ${result.total} 个${warn}`, "ok");
+  return result;
+}
+
+async function loadSub2Accounts(){
+  if (!sub2Settings || !sub2Settings.key_configured){
+    setStatus("sub2-list-status", "请先保存 sub2api 地址和 Key", "error");
+    return;
+  }
+  setStatus("sub2-list-status", "加载中…", "");
+  const data = await sub2Json("/api/sub2/accounts", {
+    group_id: sub2GroupId(),
+    search: $("sub2-search").value.trim(),
+  });
+  sub2Accounts = data.accounts || [];
+  renderSub2Accounts();
+  const s = data.summary || {};
+  setStatus("sub2-list-status",
+    `共 ${s.total || 0} 个 · active ${s.active || 0} · error ${s.error || 0} · 可重登 ${s.can_relogin || 0} · 缺备注 ${s.missing_notes || 0}`, "");
+}
+
+function renderSub2Accounts(){
+  const filter = $("sub2-status-filter").value;
+  const rows = sub2Accounts.filter((item) => {
+    if (filter === "error") return item.status === "error";
+    if (filter === "missing") return item.notes_state === "empty";
+    if (filter === "notes_ok") return item.notes_state === "ok";
+    return true;
+  });
+  const tbody = $("sub2-account-rows");
+  if (!rows.length){
+    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">没有符合条件的账号</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map((item) => {
+    const checked = sub2Selected.has(item.id) ? "checked" : "";
+    const statusCls = item.status === "active" ? "ok" : (item.status === "error" ? "bad" : "");
+    let notesPill = "";
+    let notesExtra = "";
+    if (item.notes_state === "ok"){
+      notesPill = '<span class="pill ok">备注可重登</span>';
+      if (item.notes_has_code_url) notesPill += ' <span class="pill">含取码链接</span>';
+      if (!item.can_relogin) notesPill += ' <span class="pill bad">状态不可重登</span>';
+      notesExtra = `<div class="preview">${esc(item.notes_preview)}</div>`;
+    } else if (item.notes_state === "email_mismatch"){
+      notesPill = '<span class="pill bad">备注邮箱不一致</span>';
+      notesExtra = `<div class="preview">${esc(item.notes_preview)}</div>`;
+    } else if (item.notes_state === "unparsed"){
+      notesPill = '<span class="pill bad">备注无法解析</span>';
+    } else {
+      notesPill = '<span class="pill">无备注</span>';
+    }
+    const nameLine = item.email && item.name && item.name !== item.email
+      ? `<div class="preview">${esc(item.name)}</div>` : "";
+    return `<tr>
+      <td class="checkbox-cell"><input type="checkbox" class="sub2-check" data-id="${Number(item.id || 0)}" ${checked} /></td>
+      <td class="mail">${esc(item.email || item.name || "（无邮箱）")}${nameLine}</td>
+      <td><span class="pill ${statusCls}">${esc(item.status || "-")}</span></td>
+      <td>${notesPill}${notesExtra}</td>
+      <td>${Number(item.id || 0)}</td>
+    </tr>`;
+  }).join("");
+}
+
+async function syncSub2Notes(){
+  const text = $("text-sub2-notes").value;
+  if (!text.trim()){ setStatus("sub2-sync-status", "请先粘贴账号行", "error"); return; }
+  setStatus("sub2-sync-status", "同步中…", "");
+  const box = $("sub2-sync-result");
+  try {
+    const data = await sub2Json("/api/sub2/notes/sync", {text, group_id: sub2GroupId()});
+    const labels = {
+      updated: ["已写入", "ok"],
+      unchanged: ["无需更新", ""],
+      no_match: ["未匹配到账号", "bad"],
+      failed: ["失败", "bad"],
+    };
+    box.innerHTML = (data.items || []).map((item) => {
+      const [label, cls] = labels[item.action] || [item.action, ""];
+      return `<li><span class="pill ${cls}">${esc(label)}</span><span class="acc-mail">${esc(item.email)}</span>${item.account_id ? `<span class="pill">#${Number(item.account_id)}</span>` : ""}<span class="acc-msg">${esc(item.message || "")}</span></li>`;
+    }).join("");
+    box.classList.toggle("hidden", !box.innerHTML);
+    const s = data.summary || {};
+    const parseErrors = data.errors || [];
+    const errText = parseErrors.length ? `；解析提示：${parseErrors.slice(0, 2).join("；")}` : "";
+    setStatus("sub2-sync-status",
+      `同步完成：写入 ${s.updated || 0} · 无变化 ${s.unchanged || 0} · 未匹配 ${s.no_match || 0} · 失败 ${s.failed || 0}${errText}`,
+      (s.failed || parseErrors.length) ? "error" : "ok");
+    if ((s.updated || 0) > 0) await loadSub2Accounts();
+  } catch(err) {
+    setStatus("sub2-sync-status", err.message, "error");
+  }
+}
+
+async function exportSub2Notes(){
+  setStatus("sub2-sync-status", "读取备注中…", "");
+  try {
+    const data = await sub2Json("/api/sub2/notes/export", {group_id: sub2GroupId()});
+    $("text-sub2-notes").value = data.text || "";
+    setStatus("sub2-sync-status",
+      `已读取 ${data.count || 0} 条备注账号行（共 ${data.total_accounts || 0} 个账号，${data.without_notes || 0} 个无备注），已填入输入框`, "ok");
+  } catch(err) {
+    setStatus("sub2-sync-status", err.message, "error");
+  }
+}
+
+async function startSub2Relogin(mode){
+  if (!sub2Settings || !sub2Settings.key_configured){
+    setStatus("status-sub2", "请先保存 sub2api 地址和 Key", "error");
+    return;
+  }
+  let body;
+  if (mode === "selected"){
+    const ids = [...sub2Selected];
+    if (!ids.length){ setStatus("status-sub2", "请先勾选要重登的账号", "error"); return; }
+    body = {account_ids: ids, group_id: sub2GroupId(), only_error: false};
+  } else {
+    body = {group_id: sub2GroupId(), only_error: true};
+  }
+  const btn = $(mode === "selected" ? "sub2-relogin-selected" : "sub2-relogin-error");
+  btn.disabled = true;
+  setStatus("status-sub2", "提交中…", "");
+  try {
+    const data = await sub2Json("/api/sub2/relogin", body);
+    currentJob = data.job_id;
+    renderSnapshot("sub2", data);
+    await watch("sub2");
+  } catch(err) {
+    setStatus("status-sub2", err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function initSub2(){
+  if (sub2Initialized) return;
+  sub2Initialized = true;
+  try {
+    const settings = await loadSub2Settings();
+    if (settings.key_configured && settings.base_url){
+      try { await testSub2(); } catch(err) { setStatus("sub2-setting-status", err.message, "error"); }
+      try { await loadSub2Accounts(); } catch(err) { setStatus("sub2-list-status", err.message, "error"); }
+    }
+  } catch(err) {
+    setStatus("sub2-setting-status", err.message, "error");
   }
 }
 
@@ -458,6 +856,52 @@ document.querySelectorAll("#modes-redeem .mode-btn").forEach((btn) => {
 });
 $("run-reauth").addEventListener("click", () => startRun("reauth"));
 $("run-redeem").addEventListener("click", () => startRun("redeem"));
+$("logoutBtn").addEventListener("click", async () => {
+  try { await fetch("/api/auth/logout", {method: "POST"}); } catch (err) { /* ignore */ }
+  window.location.href = "/login";
+});
+$("sub2-save").addEventListener("click", () => {
+  saveSub2Settings(false).then(() => testSub2().then(() => loadSub2Accounts())).catch((err) => setStatus("sub2-setting-status", err.message, "error"));
+});
+$("sub2-clear-key").addEventListener("click", () => {
+  if (!window.confirm("确定清除已保存的 sub2api 管理 Key？")) return;
+  saveSub2Settings(true).catch((err) => setStatus("sub2-setting-status", err.message, "error"));
+});
+$("sub2-test").addEventListener("click", () => {
+  testSub2().then(() => loadSub2Accounts()).catch((err) => setStatus("sub2-setting-status", err.message, "error"));
+});
+$("sub2-refresh").addEventListener("click", () => {
+  loadSub2Accounts().catch((err) => setStatus("sub2-list-status", err.message, "error"));
+});
+$("sub2-search").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") loadSub2Accounts().catch((err) => setStatus("sub2-list-status", err.message, "error"));
+});
+$("sub2-status-filter").addEventListener("change", renderSub2Accounts);
+$("sub2-account-rows").addEventListener("change", (event) => {
+  const el = event.target;
+  if (!el.classList || !el.classList.contains("sub2-check")) return;
+  const id = Number(el.dataset.id || 0);
+  if (el.checked) sub2Selected.add(id); else sub2Selected.delete(id);
+});
+$("sub2-select-error").addEventListener("click", () => {
+  const errorAccounts = sub2Accounts.filter((item) => item.status === "error");
+  const usable = errorAccounts.filter((item) => item.can_relogin);
+  usable.forEach((item) => sub2Selected.add(item.id));
+  renderSub2Accounts();
+  const skipped = errorAccounts.length - usable.length;
+  setStatus("sub2-list-status",
+    `已勾选 ${usable.length} 个可重登的错误账号${skipped ? `，${skipped} 个缺少或无效备注未勾选` : ""}`,
+    skipped ? "" : "ok");
+});
+$("sub2-select-none").addEventListener("click", () => {
+  sub2Selected.clear();
+  renderSub2Accounts();
+  setStatus("sub2-list-status", "已取消勾选", "");
+});
+$("sub2-sync").addEventListener("click", syncSub2Notes);
+$("sub2-export").addEventListener("click", exportSub2Notes);
+$("sub2-relogin-error").addEventListener("click", () => startSub2Relogin("error"));
+$("sub2-relogin-selected").addEventListener("click", () => startSub2Relogin("selected"));
 $("visitorSummary").addEventListener("click", () => {
   const panel = $("visitorPanel");
   const open = panel.classList.toggle("hidden");
@@ -471,6 +915,9 @@ $("visitorClose").addEventListener("click", () => {
 
 showPane("redeem");
 ensureToken(false);
+fetch("/api/auth/me").then((r) => r.json()).then((data) => {
+  if (data && data.username) $("adminName").textContent = `管理员：${data.username}`;
+}).catch(() => {});
 pingVisit();
 setInterval(pingVisit, 60000);
 fetch("/api/meta").then((r) => r.json()).then((meta) => {

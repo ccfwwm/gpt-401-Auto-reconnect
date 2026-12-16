@@ -21,10 +21,23 @@ class AccountLine:
     password: str
     totp_secret: str
     raw: str
+    code_url: str = ""
 
     @property
     def canonical(self) -> str:
-        return f"{self.email}----{self.password}----{self.totp_secret}"
+        base = f"{self.email}----{self.password}----{self.totp_secret}"
+        return f"{base}----{self.code_url}" if self.code_url else base
+
+
+def normalize_code_url(value: str) -> str:
+    """第四列取码链接可省略；只接受 http/https，其它内容按旧格式忽略。"""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    parsed = urlparse(text)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return ""
+    return text
 
 
 def normalize_totp_secret(value: str) -> str:
@@ -54,7 +67,8 @@ def parse_account_line(raw: str) -> AccountLine:
             "格式应为 邮箱----密码----2fa（用 ---- 或 | 分隔）"
         )
     email, password, secret = fields[0], fields[1], fields[2]
-    # 第 4 列及以上会被忽略（例如带 sub2api json 直链的导出行）
+    # 第 4 列是邮箱取码链接（http/https），第 5 列及以上忽略
+    code_url = normalize_code_url(fields[3]) if len(fields) > 3 else ""
     if not EMAIL_RE.fullmatch(email):
         raise AccountLineError(f"邮箱不合法：{email}")
     if not password:
@@ -64,6 +78,7 @@ def parse_account_line(raw: str) -> AccountLine:
         password=password,
         totp_secret=normalize_totp_secret(secret),
         raw=text,
+        code_url=code_url,
     )
 
 

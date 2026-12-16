@@ -3,23 +3,46 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from app import main as site
+from app.admin_auth import AdminStore
 
 # 接口层测试不访问真实网络。
 
 SECRET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+ADMIN_USER = "admin"
+ADMIN_PASS = "test-admin-pass"
 
 
 class ApiTests(unittest.TestCase):
     def setUp(self):
         site.submit_limiter.hits.clear()
         site.api_limiter.hits.clear()
+        site.login_limiter.hits.clear()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.orig_admin_store = site.admin_store
+        site.admin_store = AdminStore(
+            Path(self.tmp.name) / "admins.json",
+            bootstrap_username=ADMIN_USER,
+            bootstrap_password=ADMIN_PASS,
+        )
+        site.admin_store.ensure_initialized()
         self.client = TestClient(site.app)
+        login = self.client.post(
+            "/api/auth/login",
+            json={"username": ADMIN_USER, "password": ADMIN_PASS},
+        )
+        self.assertEqual(login.status_code, 200, login.text)
         self.token = self.client.get("/api/session").json()["token"]
+
+    def tearDown(self):
+        site.admin_store = self.orig_admin_store
+        self.tmp.cleanup()
 
     def auth_headers(self, token: str | None = None) -> dict:
         value = self.token if token is None else token

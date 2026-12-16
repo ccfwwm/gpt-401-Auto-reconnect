@@ -30,6 +30,22 @@ class ParseAccountLineTests(unittest.TestCase):
             f"a@b.com----pw----{SECRET}----https://example.com/x.json"
         )
         self.assertEqual(line.totp_secret, SECRET)
+        self.assertEqual(line.code_url, "https://example.com/x.json")
+
+    def test_four_columns_with_getcode_url(self):
+        url = "http://23.148.180.244:28017/api/plus/v4/getcode?id=a@b.com"
+        line = parse_account_line(f"A@b.com----pw----{SECRET}----{url}----ignored")
+        self.assertEqual(line.email, "a@b.com")
+        self.assertEqual(line.code_url, url)
+        self.assertEqual(
+            line.canonical,
+            f"a@b.com----pw----{SECRET}----{url}",
+        )
+
+    def test_invalid_code_url_is_ignored(self):
+        line = parse_account_line(f"a@b.com----pw----{SECRET}----not-a-url")
+        self.assertEqual(line.code_url, "")
+        self.assertEqual(line.canonical, f"a@b.com----pw----{SECRET}")
 
     def test_normalizes_otpauth_uri(self):
         secret = normalize_totp_secret(

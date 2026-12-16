@@ -26,6 +26,7 @@ from vendor.lib.utils import generate_pkce
 
 from .config import Settings
 from .formats import session_to_payloads
+from .mail_code import UrlMailClient
 from .parsing import AccountLine
 from .totp import TotpMfaClient
 
@@ -53,6 +54,17 @@ STEPS_CONVERT = [
     ("read", "读取 sub2 文件"),
     ("build", "转格式"),
     ("finish", "整理交付文件"),
+]
+
+STEPS_SUB2 = [
+    ("read", "读取备注"),
+    ("session", "建立干净会话"),
+    ("login", "登录 ChatGPT"),
+    ("mfa", "2FA 动态码校验"),
+    ("token", "换取 token"),
+    ("build", "生成凭证"),
+    ("write", "写回 Sub2"),
+    ("recover", "恢复调度状态"),
 ]
 
 
@@ -107,6 +119,8 @@ ERROR_HINTS = {
     "mfa_primary_factor_required": "该账号要求主验证方式（非 TOTP）确认，本站无法自动通过",
     "email_otp_rejected_429": "邮箱验证码被限流，请稍后重试",
     "email_otp_not_found": "没有等到邮箱验证码",
+    "email_otp_provider_required": "该账号要求邮箱验证码，请在第四列填写取码链接",
+    "email_otp_verification_failed": "邮箱验证码校验未通过，请检查取码链接",
     "invalid_username_or_password": (
         "邮箱或密码不正确｜若你这行里出现超过 4 个连续短横线，"
         "请确认密码里是不是真的带 '-'"
@@ -178,6 +192,12 @@ def reauth_account(
         account.totp_secret,
         period=settings.totp_period,
     )
+    mail_client = None
+    if account.code_url:
+        mail_client = UrlMailClient(
+            account.code_url,
+            proxy=settings.mail_proxy,
+        )
 
     started = time.time()
     emit("login", "提交邮箱与密码，跟随登录页")
@@ -191,6 +211,7 @@ def reauth_account(
             impersonate=getattr(chatgpt_client, "impersonate", "") or None,
             email=account.email,
             password=account.password,
+            mail_client=mail_client,
             mfa_client=mfa_client,
         )
     except Exception as exc:  # noqa: BLE001 - 统一转成站点可读错误
@@ -200,6 +221,10 @@ def reauth_account(
 
     if not isinstance(result, dict) or not result.get("ok"):
         reason = _failure_reason(result if isinstance(result, dict) else {})
+        detail = str(result.get("error") or "") if isinstance(result, dict) else ""
+        mail_error = str(getattr(mail_client, "last_error", "") or "")
+        if mail_error and ("验证码" in reason or "email_otp" in detail):
+            reason = f"{reason}（{mail_error}）"
         raise ReauthError(f"授权失败：{reason}")
     code = str(result.get("code") or "").strip()
     callback_state = str(result.get("state") or "").strip()

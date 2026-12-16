@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>管理员登录 · GPT-401 自动重连</title>
+<style>
+  :root{
+    --bg:#0b1020; --panel:#151b2f; --line:#28324f; --text:#e8ecf8; --muted:#98a3c2;
+    --gold:#f5c453; --blue:#4a9cff; --bad:#ff6b7a;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;min-height:100vh;display:grid;place-items:center;color:var(--text);
+    background:radial-gradient(900px 500px at 15% -10%,#1b2650 0%,transparent 60%),
+               radial-gradient(800px 450px at 95% 0%,#2a1f45 0%,transparent 55%),
+               var(--bg);
+    font:15px/1.6 "Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  .card{
+    width:min(400px,calc(100vw - 32px));border:1px solid var(--line);background:var(--panel);
+    border-radius:18px;padding:26px 24px;box-shadow:0 24px 60px #0006
+  }
+  .brand{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+  .logo{
+    width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-size:22px;
+    background:linear-gradient(135deg,#f5c453,#ff9f43);color:#241a00
+  }
+  h1{font-size:18px;margin:0}
+  .sub{color:var(--muted);font-size:12px}
+  .field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;font-size:13px;color:var(--muted)}
+  input{
+    width:100%;border-radius:11px;padding:11px 13px;background:#0e1425;border:1px solid var(--line);
+    color:var(--text);font-size:14px;outline:none
+  }
+  input:focus{border-color:#4a9cff88}
+  button{
+    width:100%;border:none;border-radius:11px;padding:12px 16px;font-size:14px;font-weight:600;
+    cursor:pointer;color:#0c1020;background:linear-gradient(135deg,#4a9cff,#6cc0ff)
+  }
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .status{min-height:20px;margin-top:12px;font-size:13px;color:var(--muted)}
+  .status.error{color:var(--bad)}
+  .tip{margin-top:14px;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+  <form class="card" id="loginForm" autocomplete="on">
+    <div class="brand">
+      <div class="logo">✨</div>
+      <div>
+        <h1 id="title">管理员登录</h1>
+        <div class="sub">GPT-401 自动重连 · Sub2 管理后台</div>
+      </div>
+    </div>
+    <label class="field">用户名
+      <input id="username" name="username" type="text" autocomplete="username" required />
+    </label>
+    <label class="field">密码
+      <input id="password" name="password" type="password" autocomplete="current-password" required />
+    </label>
+    <button id="submitBtn" type="submit">登录</button>
+    <div class="status" id="status"></div>
+    <div class="tip">仅限管理员使用，请勿在公共设备上保存密码。</div>
+  </form>
+<script>
+const form = document.getElementById("loginForm");
+const btn = document.getElementById("submitBtn");
+const statusEl = document.getElementById("status");
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const username = document.getElementById("username").value.trim();
+  const password = document.getElementById("password").value;
+  if (!username || !password){
+    statusEl.textContent = "请输入用户名和密码";
+    statusEl.className = "status error";
+    return;
+  }
+  btn.disabled = true;
+  statusEl.textContent = "登录中…";
+  statusEl.className = "status";
+  try {
+    const resp = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({username, password}),
+    });
+    let data = {};
+    try { data = await resp.json(); } catch (err) { data = {}; }
+    if (!resp.ok) throw new Error(data.detail || "登录失败");
+    window.location.href = "/";
+  } catch (err) {
+    statusEl.textContent = err.message || "登录失败";
+    statusEl.className = "status error";
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

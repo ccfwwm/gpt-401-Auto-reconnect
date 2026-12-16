@@ -35,9 +35,18 @@ class Settings:
     result_ttl_seconds: int = 3600 * 6
     session_cache_ttl_seconds: int = 3600 * 6
     site_name: str = "GPT-401 自动重连"
+    mail_proxy: str = ""
+    admin_username: str = "admin"
+    admin_password: str = ""
+    admin_session_ttl_seconds: int = 604800
+    login_limit_per_minute: int = 20
     site_notice: str = ""
     github_url: str = ""
     upstream_base: str = ""
+    sub2_base_url: str = ""
+    sub2_admin_key: str = ""
+    sub2_group_id: int = 0
+    sub2_timeout_seconds: int = 30
     upstream_key: str = ""
     upstream_timeout_seconds: int = 90
     max_jobs_per_ip: int = 3
@@ -107,6 +116,23 @@ def load_settings() -> Settings:
         site_name=_env("REAUTH_SITE_NAME", "GPT-401 自动重连")
         or "GPT-401 自动重连",
         site_notice=_env("REAUTH_SITE_NOTICE"),
+        mail_proxy=_env("REAUTH_MAIL_PROXY"),
+        admin_username=_env("REAUTH_ADMIN_USERNAME", "admin") or "admin",
+        admin_password=_env("REAUTH_ADMIN_PASSWORD"),
+        admin_session_ttl_seconds=_env_int(
+            "REAUTH_ADMIN_SESSION_TTL_SECONDS",
+            604800,
+            minimum=300,
+        ),
+        login_limit_per_minute=_env_int(
+            "REAUTH_LOGIN_LIMIT_PER_MINUTE",
+            20,
+            minimum=3,
+        ),
+        sub2_base_url=_env("REAUTH_SUB2_BASE_URL").rstrip("/"),
+        sub2_admin_key=_env("REAUTH_SUB2_ADMIN_KEY"),
+        sub2_group_id=_env_int("REAUTH_SUB2_GROUP_ID", 0),
+        sub2_timeout_seconds=_env_int("REAUTH_SUB2_TIMEOUT_SECONDS", 30, minimum=5),
         # GitHub star 入口：先预留位置，填了 REAUTH_GITHUB_URL 才会显示
         github_url=_env("REAUTH_GITHUB_URL"),
         # 卡密兑换的数据来源：主站（自动接码站）已生成的成品文件

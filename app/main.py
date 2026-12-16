@@ -9,17 +9,28 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from . import __version__
+from .admin_auth import COOKIE_NAME, AdminSessions, AdminStore
 from .config import load_settings
 from .convert import ConvertError
 from .formats import OUTPUT_KINDS, output_bundle
-from .engine import STEPS_CONVERT, STEPS_LOGIN, STEPS_REDEEM
+from .engine import STEPS_CONVERT, STEPS_LOGIN, STEPS_REDEEM, STEPS_SUB2
 from .jobs import MODE_REDEEM, JobManager
 from .parsing import AccountLineError, parse_account_lines
 from .security import RateLimiter, SessionTokens
+from .sub2api import Sub2Client, Sub2Error, normalize_base_url
+from .sub2notes import (
+    RELOGIN_STATUSES,
+    build_notes_text,
+    describe_account,
+    normalize_email,
+    parse_notes_line,
+    primary_email,
+)
+from .sub2store import Sub2ConfigStore
 from .upstream import UpstreamError
 from .visits import VisitTracker
 
@@ -30,6 +41,29 @@ visits = VisitTracker(settings.data_dir)
 tokens = SessionTokens(settings.data_dir, settings.signing_secret)
 api_limiter = RateLimiter(settings.rate_limit_per_minute)
 submit_limiter = RateLimiter(settings.submit_limit_per_minute)
+login_limiter = RateLimiter(settings.login_limit_per_minute)
+admin_store = AdminStore(
+    settings.data_dir / "admins.json",
+    bootstrap_username=settings.admin_username,
+    bootstrap_password=settings.admin_password,
+)
+admin_sessions = AdminSessions(tokens.secret, settings.admin_session_ttl_seconds)
+initial_admin = admin_store.ensure_initialized()
+if initial_admin:
+    if initial_admin.get("generated"):
+        print(
+            f"[admin] 已初始化管理员 {initial_admin['username']}，"
+            f"初始密码保存在 {initial_admin.get('credentials_path') or 'admins.json'}",
+            flush=True,
+        )
+    else:
+        print(f"[admin] 已初始化管理员 {initial_admin['username']}", flush=True)
+sub2_store = Sub2ConfigStore(
+    settings.data_dir / "sub2_config.json",
+    env_base_url=settings.sub2_base_url,
+    env_admin_key=settings.sub2_admin_key,
+    env_group_id=settings.sub2_group_id,
+)
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 SECURITY_HEADERS = {
@@ -80,60 +114,15 @@ TOKEN_FREE_PATHS = {
     "/api/visit",
 }
 
-
-@app.middleware("http")
-async def guard(request: Request, call_next):
-    path = request.url.path
-    ip = _client_ip(request)
-    user_agent = str(request.headers.get("User-Agent") or "")
-
-    if path.startswith("/api/"):
-        allowed, retry_after = api_limiter.allow(f"api:{ip}")
-        if not allowed:
-            return JSONResponse(
-                status_code=429,
-                content={"detail": "请求过于频繁，请稍后再试"},
-                headers={
-                    **SECURITY_HEADERS,
-                    "Retry-After": str(retry_after),
-                },
-            )
-    if path in {"/api/submit", "/api/convert"}:
-        supplied = str(request.headers.get(TOKEN_HEADER) or "")
-        if not tokens.verify(supplied, ip=ip, user_agent=user_agent):
-            return JSONResponse(
-                status_code=403,
-                content={"detail": "会话校验失败，请刷新页面后重试"},
-                headers=SECURITY_HEADERS,
-            )
-        allowed, retry_after = submit_limiter.allow(f"submit:{ip}")
-        if not allowed:
-            return JSONResponse(
-                status_code=429,
-                content={"detail": "提交太频繁，请歇一会再来"},
-                headers={
-                    **SECURITY_HEADERS,
-                    "Retry-After": str(retry_after),
-                },
-            )
-
-    response = await call_next(request)
-    for key, value in SECURITY_HEADERS.items():
-        response.headers.setdefault(key, value)
-    return response
-
-
-class SubmitRequest(BaseModel):
-    text: str = Field(default="", max_length=200000)
-    mode: str = Field(default="reauth", max_length=32)
-
-
-class ConvertRequest(BaseModel):
-    text: str = Field(default="", max_length=2000000)
-
-
-class VisitRequest(BaseModel):
-    visitor_id: str = Field(default="", max_length=128)
+PUBLIC_PATHS = {
+    "/login",
+    "/api/auth/login",
+    "/api/auth/logout",
+    "/api/auth/me",
+    "/api/health",
+    "/robots.txt",
+    "/favicon.ico",
+}
 
 
 def _client_ip(request: Request) -> str:
@@ -154,6 +143,130 @@ def _client_ip(request: Request) -> str:
     return str(getattr(request.client, "host", "") or "")
 
 
+def _is_https(request: Request) -> bool:
+    proto = str(request.headers.get("X-Forwarded-Proto") or "")
+    first = proto.split(",")[0].strip().lower()
+    return request.url.scheme == "https" or first == "https"
+
+
+def _admin_user(request: Request) -> str:
+    return admin_sessions.verify(str(request.cookies.get(COOKIE_NAME) or "")) or ""
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    path = request.url.path
+    ip = _client_ip(request)
+    user_agent = str(request.headers.get("User-Agent") or "")
+
+    if path == "/login" and request.method == "GET":
+        if _admin_user(request):
+            return RedirectResponse("/", status_code=302, headers=SECURITY_HEADERS)
+    elif path not in PUBLIC_PATHS:
+        if not _admin_user(request):
+            if path.startswith("/api/"):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "请先登录管理员账号"},
+                    headers=SECURITY_HEADERS,
+                )
+            if request.method in {"GET", "HEAD"}:
+                return RedirectResponse("/login", status_code=302, headers=SECURITY_HEADERS)
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "请先登录管理员账号"},
+                headers=SECURITY_HEADERS,
+            )
+
+    if path.startswith("/api/"):
+        allowed, retry_after = api_limiter.allow(f"api:{ip}")
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "请求过于频繁，请稍后再试"},
+                headers={
+                    **SECURITY_HEADERS,
+                    "Retry-After": str(retry_after),
+                },
+            )
+    if path in {"/api/submit", "/api/convert"} or path.startswith("/api/sub2/"):
+        supplied = str(request.headers.get(TOKEN_HEADER) or "")
+        if not tokens.verify(supplied, ip=ip, user_agent=user_agent):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "会话校验失败，请刷新页面后重试"},
+                headers=SECURITY_HEADERS,
+            )
+        limited = path in {"/api/submit", "/api/convert", "/api/sub2/notes/sync", "/api/sub2/relogin"}
+        limited = limited or (path == "/api/sub2/settings" and request.method == "POST")
+        if limited:
+            allowed, retry_after = submit_limiter.allow(f"submit:{ip}")
+            if not allowed:
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "提交太频繁，请歇一会再来"},
+                    headers={
+                        **SECURITY_HEADERS,
+                        "Retry-After": str(retry_after),
+                    },
+                )
+
+    response = await call_next(request)
+    for key, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(key, value)
+    return response
+
+
+class SubmitRequest(BaseModel):
+    text: str = Field(default="", max_length=200000)
+    mode: str = Field(default="reauth", max_length=32)
+
+
+class ConvertRequest(BaseModel):
+    text: str = Field(default="", max_length=2000000)
+
+
+class VisitRequest(BaseModel):
+    visitor_id: str = Field(default="", max_length=128)
+
+
+class Sub2SettingsRequest(BaseModel):
+    base_url: str = Field(default="", max_length=500)
+    admin_key: str = Field(default="", max_length=500)
+    group_id: int = 0
+    clear_key: bool = False
+
+
+class Sub2TestRequest(BaseModel):
+    group_id: int = 0
+
+
+class Sub2AccountsRequest(BaseModel):
+    group_id: int = 0
+    status: str = Field(default="", max_length=32)
+    search: str = Field(default="", max_length=200)
+
+
+class Sub2SyncRequest(BaseModel):
+    text: str = Field(default="", max_length=200000)
+    group_id: int = 0
+
+
+class Sub2ExportRequest(BaseModel):
+    group_id: int = 0
+
+
+class Sub2ReloginRequest(BaseModel):
+    account_ids: list[int] = Field(default_factory=list)
+    group_id: int = 0
+    only_error: bool = True
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(default="", max_length=128)
+    password: str = Field(default="", max_length=256)
+
+
 def _job_or_404(job_id: str):
     job = manager.get(job_id)
     if job is None:
@@ -170,6 +283,62 @@ async def health() -> dict:
         "proxy_configured": bool(settings.proxy),
         "timestamp": int(time.time()),
     }
+
+
+@app.get("/login")
+async def login_page() -> Response:
+    page = STATIC_DIR / "login.html"
+    if not page.is_file():
+        return JSONResponse({"detail": "登录页面文件缺失"}, status_code=500)
+    return FileResponse(page, media_type="text/html; charset=utf-8")
+
+
+@app.post("/api/auth/login")
+async def admin_login(payload: LoginRequest, request: Request) -> Response:
+    ip = _client_ip(request)
+    allowed, retry_after = login_limiter.allow(f"login:{ip}")
+    if not allowed:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "登录尝试太频繁，请稍后再试"},
+            headers={**SECURITY_HEADERS, "Retry-After": str(retry_after)},
+        )
+    username = payload.username.strip()
+    password = payload.password
+    if not username or not password or not admin_store.verify(username, password):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "用户名或密码错误"},
+            headers=SECURITY_HEADERS,
+        )
+    token, ttl = admin_sessions.issue(username)
+    response = JSONResponse(
+        {"ok": True, "username": username, "expires_in": ttl},
+        headers=SECURITY_HEADERS,
+    )
+    response.set_cookie(
+        COOKIE_NAME,
+        token,
+        max_age=ttl,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https(request),
+        path="/",
+    )
+    return response
+
+
+@app.post("/api/auth/logout")
+async def admin_logout() -> Response:
+    response = JSONResponse({"ok": True}, headers=SECURITY_HEADERS)
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return response
+
+
+@app.get("/api/auth/me")
+async def admin_me(request: Request) -> dict:
+    username = _admin_user(request)
+    return {"authenticated": bool(username), "username": username or ""}
 
 
 @app.get("/api/session")
@@ -205,6 +374,7 @@ async def meta() -> dict:
             "reauth": [label for _key, label in STEPS_LOGIN],
             "redeem": [label for _key, label in STEPS_REDEEM],
             "convert": [label for _key, label in STEPS_CONVERT],
+            "sub2": [label for _key, label in STEPS_SUB2],
         },
         "redeem_source": (
             "upstream" if manager.upstream.configured else "unconfigured"
@@ -224,6 +394,316 @@ async def visit(payload: VisitRequest, request: Request) -> dict:
 @app.get("/api/visit")
 async def visit_snapshot() -> dict:
     return await asyncio.to_thread(visits.snapshot)
+
+
+def _sub2_client() -> tuple[Sub2Client, dict]:
+    config = sub2_store.get()
+    if not config["base_url"] or not config["admin_key"]:
+        raise HTTPException(
+            status_code=400,
+            detail="请先在 Sub2 管理页配置 sub2api 地址和 Key",
+        )
+    try:
+        client = Sub2Client(
+            config["base_url"],
+            config["admin_key"],
+            timeout=settings.sub2_timeout_seconds,
+        )
+    except Sub2Error as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return client, config
+
+
+def _sub2_group_id(requested: int, config: dict) -> int:
+    value = int(requested or 0)
+    if value > 0:
+        return value
+    return int(config.get("group_id") or 0)
+
+
+def _sub2_http_error(exc: Sub2Error) -> HTTPException:
+    status = 502 if (not exc.status or exc.status >= 500) else 400
+    return HTTPException(status_code=status, detail=str(exc))
+
+
+@app.get("/api/sub2/settings")
+async def sub2_settings() -> dict:
+    config = await asyncio.to_thread(sub2_store.public)
+    return {"ok": True, **config}
+
+
+@app.post("/api/sub2/settings")
+async def sub2_settings_save(payload: Sub2SettingsRequest) -> dict:
+    base_url = payload.base_url.strip()
+    if base_url:
+        try:
+            normalize_base_url(base_url)
+        except Sub2Error as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        base_url = base_url.rstrip("/")
+    try:
+        await asyncio.to_thread(
+            sub2_store.save,
+            base_url=base_url or None,
+            admin_key=payload.admin_key.strip() or None,
+            group_id=max(0, int(payload.group_id or 0)),
+            clear_key=bool(payload.clear_key),
+        )
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="保存配置失败") from exc
+    config = await asyncio.to_thread(sub2_store.public)
+    return {"ok": True, **config}
+
+
+@app.post("/api/sub2/test")
+async def sub2_test(payload: Sub2TestRequest) -> dict:
+    client, config = _sub2_client()
+    group_id = _sub2_group_id(payload.group_id, config)
+    try:
+        result = await asyncio.to_thread(client.test_connection, group_id)
+    except Sub2Error as exc:
+        raise _sub2_http_error(exc) from exc
+    return {**result, "settings": await asyncio.to_thread(sub2_store.public)}
+
+
+@app.post("/api/sub2/accounts")
+async def sub2_accounts(payload: Sub2AccountsRequest) -> dict:
+    client, config = _sub2_client()
+    group_id = _sub2_group_id(payload.group_id, config)
+    try:
+        accounts = await asyncio.to_thread(
+            client.list_accounts,
+            group_id=group_id,
+            status=payload.status.strip(),
+            search=payload.search.strip(),
+        )
+    except Sub2Error as exc:
+        raise _sub2_http_error(exc) from exc
+    items = [describe_account(account) for account in accounts]
+    summary = {
+        "total": len(items),
+        "active": sum(1 for item in items if item["status"] == "active"),
+        "error": sum(1 for item in items if item["status"] == "error"),
+        "with_notes": sum(1 for item in items if item["has_notes"]),
+        "can_relogin": sum(1 for item in items if item["can_relogin"]),
+        "missing_notes": sum(1 for item in items if item["notes_state"] == "empty"),
+    }
+    return {
+        "ok": True,
+        "group_id": group_id,
+        "accounts": items,
+        "summary": summary,
+    }
+
+
+@app.post("/api/sub2/notes/sync")
+async def sub2_notes_sync(payload: Sub2SyncRequest) -> dict:
+    client, config = _sub2_client()
+    group_id = _sub2_group_id(payload.group_id, config)
+    try:
+        lines, parse_errors = parse_account_lines(
+            payload.text,
+            max_accounts=settings.max_accounts_per_submit,
+        )
+    except AccountLineError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        accounts = await asyncio.to_thread(client.list_accounts, group_id=group_id)
+    except Sub2Error as exc:
+        raise _sub2_http_error(exc) from exc
+    index: dict[str, list[dict]] = {}
+    for account in accounts:
+        email = primary_email(account)
+        if not email:
+            parsed = parse_notes_line(account.get("notes") or "")
+            email = parsed.email if parsed else ""
+        if email:
+            index.setdefault(normalize_email(email), []).append(account)
+    results: list[dict] = []
+    counts = {"updated": 0, "unchanged": 0, "no_match": 0, "failed": 0}
+    for line in lines:
+        matches = index.get(normalize_email(line.email), [])
+        if not matches:
+            counts["no_match"] += 1
+            results.append(
+                {
+                    "email": line.email,
+                    "account_id": 0,
+                    "name": "",
+                    "action": "no_match",
+                    "message": "分组内没有匹配该邮箱的账号",
+                }
+            )
+            continue
+        account = matches[0]
+        account_id = int(account.get("id") or 0)
+        name = str(account.get("name") or "")
+        message = "匹配到多个账号，已更新第一个" if len(matches) > 1 else ""
+        existing = str(account.get("notes") or "")
+        try:
+            new_notes = build_notes_text(existing, line)
+        except Exception as exc:  # noqa: BLE001
+            counts["failed"] += 1
+            results.append(
+                {
+                    "email": line.email,
+                    "account_id": account_id,
+                    "name": name,
+                    "action": "failed",
+                    "message": f"生成备注失败：{type(exc).__name__}",
+                }
+            )
+            continue
+        if new_notes == existing:
+            counts["unchanged"] += 1
+            results.append(
+                {
+                    "email": line.email,
+                    "account_id": account_id,
+                    "name": name,
+                    "action": "unchanged",
+                    "message": message or "备注已是最新",
+                }
+            )
+            continue
+        try:
+            await asyncio.to_thread(client.update_notes, account_id, new_notes)
+        except Sub2Error as exc:
+            counts["failed"] += 1
+            results.append(
+                {
+                    "email": line.email,
+                    "account_id": account_id,
+                    "name": name,
+                    "action": "failed",
+                    "message": str(exc),
+                }
+            )
+            continue
+        counts["updated"] += 1
+        results.append(
+            {
+                "email": line.email,
+                "account_id": account_id,
+                "name": name,
+                "action": "updated",
+                "message": message or "备注已写入",
+            }
+        )
+    return {
+        "ok": counts["failed"] == 0,
+        "group_id": group_id,
+        "items": results,
+        "summary": {**counts, "total": len(lines)},
+        "errors": parse_errors,
+    }
+
+
+@app.post("/api/sub2/notes/export")
+async def sub2_notes_export(payload: Sub2ExportRequest) -> dict:
+    client, config = _sub2_client()
+    group_id = _sub2_group_id(payload.group_id, config)
+    try:
+        accounts = await asyncio.to_thread(client.list_accounts, group_id=group_id)
+    except Sub2Error as exc:
+        raise _sub2_http_error(exc) from exc
+    lines: list[str] = []
+    seen: set[str] = set()
+    without_notes = 0
+    for account in accounts:
+        info = describe_account(account)
+        if info["notes_state"] != "ok":
+            if info["notes_state"] == "empty":
+                without_notes += 1
+            continue
+        parsed = parse_notes_line(account.get("notes") or "")
+        if parsed is None or parsed.email in seen:
+            continue
+        seen.add(parsed.email)
+        lines.append(parsed.canonical)
+    return {
+        "ok": True,
+        "group_id": group_id,
+        "count": len(lines),
+        "total_accounts": len(accounts),
+        "without_notes": without_notes,
+        "text": "\n".join(lines),
+    }
+
+
+@app.post("/api/sub2/relogin")
+async def sub2_relogin(payload: Sub2ReloginRequest, request: Request) -> dict:
+    client, config = _sub2_client()
+    ip = _client_ip(request)
+    if manager.active_jobs_for_ip(ip) >= settings.max_jobs_per_ip:
+        raise HTTPException(
+            status_code=429,
+            detail="你还有任务在跑，等它跑完再提交",
+        )
+    group_id = _sub2_group_id(payload.group_id, config)
+    try:
+        accounts = await asyncio.to_thread(client.list_accounts, group_id=group_id)
+    except Sub2Error as exc:
+        raise _sub2_http_error(exc) from exc
+    job_errors: list[str] = []
+    by_id = {int(account.get("id") or 0): account for account in accounts}
+    if payload.account_ids:
+        selected: list[dict] = []
+        for account_id in payload.account_ids:
+            account = by_id.get(int(account_id))
+            if account is None:
+                job_errors.append(f"账号 {account_id} 不在当前分组的可见范围内，已跳过")
+                continue
+            if account not in selected:
+                selected.append(account)
+    elif payload.only_error:
+        selected = [account for account in accounts if str(account.get("status") or "") == "error"]
+    else:
+        selected = list(accounts)
+    if not selected:
+        raise HTTPException(status_code=422, detail="没有符合条件的账号")
+    if len(selected) > settings.max_accounts_per_submit:
+        raise HTTPException(
+            status_code=422,
+            detail=f"单次最多提交 {settings.max_accounts_per_submit} 个账号",
+        )
+    items: list[dict] = []
+    for account in selected:
+        info = describe_account(account)
+        parsed = parse_notes_line(account.get("notes") or "")
+        account_id = int(account.get("id") or 0)
+        status = str(account.get("status") or "")
+        email = info["email"] or f"account-{account_id}"
+        error = ""
+        line = None
+        if status not in RELOGIN_STATUSES:
+            error = f"账号状态为 {status or '未知'}，不自动重登"
+        elif info["notes_state"] == "email_mismatch":
+            error = "备注邮箱与账号邮箱不一致，已跳过"
+        elif info["notes_state"] == "empty":
+            error = "缺少账号备注，请先同步备注"
+        elif parsed is None:
+            error = "备注中没有可解析的账号行，请先同步备注"
+        elif not info["email"]:
+            error = "账号缺少邮箱，无法匹配"
+        else:
+            line = parsed
+        items.append(
+            {
+                "email": email,
+                "account_id": account_id,
+                "account_status": status,
+                "line": line,
+                "error": error,
+            }
+        )
+    job = manager.create_sub2_job(
+        items,
+        client=client,
+        owner_ip=ip,
+        errors=job_errors,
+    )
+    return job.snapshot()
 
 
 @app.post("/api/convert")
