@@ -17,7 +17,14 @@ from .admin_auth import COOKIE_NAME, AdminSessions, AdminStore
 from .config import load_settings
 from .convert import ConvertError
 from .formats import OUTPUT_KINDS, output_bundle
-from .engine import STEPS_CONVERT, STEPS_LOGIN, STEPS_REDEEM, STEPS_SUB2, STEPS_SUB2_IMPORT
+from .engine import (
+    STEPS_CONVERT,
+    STEPS_LOGIN,
+    STEPS_REDEEM,
+    STEPS_SUB2,
+    STEPS_SUB2_EXPORT,
+    STEPS_SUB2_IMPORT,
+)
 from .jobs import MODE_REDEEM, JobManager
 from .parsing import AccountLineError, parse_account_lines
 from .security import RateLimiter, SessionTokens
@@ -204,6 +211,8 @@ async def guard(request: Request, call_next):
             "/api/sub2/notes/sync",
             "/api/sub2/relogin",
             "/api/sub2/import",
+            "/api/sub2/accounts/delete",
+            "/api/sub2/export/sub2api",
         }
         limited = limited or (path == "/api/sub2/settings" and request.method == "POST")
         if limited:
@@ -261,6 +270,7 @@ class Sub2SyncRequest(BaseModel):
 
 class Sub2ExportRequest(BaseModel):
     group_id: int = 0
+    account_ids: list[int] = Field(default_factory=list)
 
 
 class Sub2ReloginRequest(BaseModel):
@@ -271,6 +281,16 @@ class Sub2ReloginRequest(BaseModel):
 
 class Sub2ImportRequest(BaseModel):
     text: str = Field(default="", max_length=200000)
+    group_id: int = 0
+
+
+class Sub2DeleteRequest(BaseModel):
+    account_id: int = 0
+    group_id: int = 0
+
+
+class Sub2ApiExportRequest(BaseModel):
+    account_ids: list[int] = Field(default_factory=list)
     group_id: int = 0
 
 
@@ -388,6 +408,7 @@ async def meta() -> dict:
             "convert": [label for _key, label in STEPS_CONVERT],
             "sub2": [label for _key, label in STEPS_SUB2],
             "sub2-import": [label for _key, label in STEPS_SUB2_IMPORT],
+            "sub2-export": [label for _key, label in STEPS_SUB2_EXPORT],
         },
         "redeem_source": (
             "upstream" if manager.upstream.configured else "unconfigured"
@@ -672,8 +693,11 @@ async def sub2_notes_export(payload: Sub2ExportRequest) -> dict:
         raise _sub2_http_error(exc) from exc
     lines: list[str] = []
     seen: set[str] = set()
+    wanted = {int(item) for item in payload.account_ids if int(item) > 0}
     without_notes = 0
     for account in accounts:
+        if wanted and int(account.get("id") or 0) not in wanted:
+            continue
         info = describe_account(account)
         if info["notes_state"] != "ok":
             if info["notes_state"] == "empty":
@@ -692,6 +716,132 @@ async def sub2_notes_export(payload: Sub2ExportRequest) -> dict:
         "without_notes": without_notes,
         "text": "\n".join(lines),
     }
+
+
+def _sub2_relogin_item(account: dict) -> dict:
+    info = describe_account(account)
+    parsed = parse_notes_line(account.get("notes") or "")
+    account_id = int(account.get("id") or 0)
+    status = str(account.get("status") or "")
+    email = info["email"] or f"account-{account_id}"
+    error = ""
+    line = None
+    if status not in RELOGIN_STATUSES:
+        error = f"账号状态为 {status or '未知'}，不自动重登"
+    elif info["notes_state"] == "email_mismatch":
+        error = "备注邮箱与账号邮箱不一致，已跳过"
+    elif info["notes_state"] == "empty":
+        error = "缺少账号备注，请先同步备注"
+    elif parsed is None:
+        error = "备注中没有可解析的账号行，请先同步备注"
+    elif not info["email"]:
+        error = "账号缺少邮箱，无法匹配"
+    else:
+        line = parsed
+    return {
+        "email": email,
+        "account_id": account_id,
+        "account_status": status,
+        "line": line,
+        "error": error,
+    }
+
+
+@app.post("/api/sub2/accounts/delete")
+async def sub2_account_delete(payload: Sub2DeleteRequest) -> dict:
+    client, config = _sub2_client()
+    group_id = _sub2_group_id(payload.group_id, config)
+    account_id = int(payload.account_id or 0)
+    if account_id <= 0:
+        raise HTTPException(status_code=422, detail="账号 ID 无效")
+    try:
+        account = await asyncio.to_thread(client.get_account, account_id)
+    except Sub2Error as exc:
+        raise _sub2_http_error(exc) from exc
+    if not account:
+        raise HTTPException(status_code=404, detail="账号不存在")
+    status = str(account.get("status") or "")
+    if status != "error":
+        raise HTTPException(
+            status_code=422,
+            detail=f"只允许删除状态为 error 的账号（当前状态：{status or '未知'}）",
+        )
+    if group_id > 0:
+        groups = [
+            int(item)
+            for item in (account.get("group_ids") or [])
+            if str(item).isdigit()
+        ]
+        if group_id not in groups:
+            raise HTTPException(status_code=422, detail="该账号不在当前所选分组内")
+    info = describe_account(account)
+    try:
+        await asyncio.to_thread(client.delete_account, account_id)
+    except Sub2Error as exc:
+        raise _sub2_http_error(exc) from exc
+    return {
+        "ok": True,
+        "deleted_id": account_id,
+        "email": info["email"],
+        "group_id": group_id,
+    }
+
+
+@app.post("/api/sub2/export/sub2api")
+async def sub2_export_sub2api(
+    payload: Sub2ApiExportRequest,
+    request: Request,
+) -> dict:
+    client, config = _sub2_client()
+    ip = _client_ip(request)
+    if manager.active_jobs_for_ip(ip) >= settings.max_jobs_per_ip:
+        raise HTTPException(
+            status_code=429,
+            detail="你还有任务在跑，等它跑完再提交",
+        )
+    group_id = _sub2_group_id(payload.group_id, config)
+    try:
+        accounts = await asyncio.to_thread(client.list_accounts, group_id=group_id)
+    except Sub2Error as exc:
+        raise _sub2_http_error(exc) from exc
+    by_id = {int(account.get("id") or 0): account for account in accounts}
+    if payload.account_ids:
+        selected: list[dict] = []
+        job_errors: list[str] = []
+        for account_id in payload.account_ids:
+            account = by_id.get(int(account_id))
+            if account is None:
+                job_errors.append(f"账号 {account_id} 不在当前分组的可见范围内，已跳过")
+                continue
+            if account not in selected:
+                selected.append(account)
+    else:
+        selected = list(accounts)
+        job_errors = []
+    items: list[dict] = []
+    for account in selected:
+        item = _sub2_relogin_item(account)
+        if item["line"] is None:
+            job_errors.append(f"{item['email']}：{item['error']}")
+            continue
+        items.append(item)
+    if not items:
+        detail = "没有可重登导出的账号（需要有效备注且状态为 active/error）"
+        if job_errors:
+            detail += f"：{job_errors[0]}"
+        raise HTTPException(status_code=422, detail=detail)
+    if len(items) > settings.max_accounts_per_submit:
+        raise HTTPException(
+            status_code=422,
+            detail=f"单次最多导出 {settings.max_accounts_per_submit} 个账号",
+        )
+    job = manager.create_sub2_export_job(
+        items,
+        client=client,
+        owner_ip=ip,
+        errors=job_errors,
+    )
+    return job.snapshot()
 
 
 @app.post("/api/sub2/relogin")
@@ -732,34 +882,7 @@ async def sub2_relogin(payload: Sub2ReloginRequest, request: Request) -> dict:
         )
     items: list[dict] = []
     for account in selected:
-        info = describe_account(account)
-        parsed = parse_notes_line(account.get("notes") or "")
-        account_id = int(account.get("id") or 0)
-        status = str(account.get("status") or "")
-        email = info["email"] or f"account-{account_id}"
-        error = ""
-        line = None
-        if status not in RELOGIN_STATUSES:
-            error = f"账号状态为 {status or '未知'}，不自动重登"
-        elif info["notes_state"] == "email_mismatch":
-            error = "备注邮箱与账号邮箱不一致，已跳过"
-        elif info["notes_state"] == "empty":
-            error = "缺少账号备注，请先同步备注"
-        elif parsed is None:
-            error = "备注中没有可解析的账号行，请先同步备注"
-        elif not info["email"]:
-            error = "账号缺少邮箱，无法匹配"
-        else:
-            line = parsed
-        items.append(
-            {
-                "email": email,
-                "account_id": account_id,
-                "account_status": status,
-                "line": line,
-                "error": error,
-            }
-        )
+        items.append(_sub2_relogin_item(account))
     job = manager.create_sub2_job(
         items,
         client=client,

@@ -300,6 +300,22 @@ class Sub2Client:
         )
         return data if isinstance(data, dict) else {}
 
+    def delete_account(self, account_id: int) -> dict:
+        try:
+            data = self._request(
+                "DELETE",
+                f"/admin/accounts/{int(account_id)}",
+            )
+        except Sub2Error as exc:
+            if exc.status == 403:
+                raise Sub2Error(
+                    f"{exc}（请确认受限 Key 已授予 accounts.delete 权限并授权目标分组）",
+                    status=exc.status,
+                    code=exc.code,
+                ) from exc
+            raise
+        return data if isinstance(data, dict) else {}
+
     def test_connection(self, group_id: int = 0) -> dict:
         result: dict = {
             "ok": True,

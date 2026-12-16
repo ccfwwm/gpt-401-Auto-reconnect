@@ -63,6 +63,7 @@ class FakeSub2Client:
         self.updated_notes = []
         self.updated_credentials = []
         self.created = []
+        self.deleted = []
         self.cleared = []
 
     def list_accounts(self, *, group_id=0, status="", search="", page_size=100):
@@ -77,6 +78,19 @@ class FakeSub2Client:
             if item["id"] == account_id:
                 item["notes"] = notes
         return {"id": account_id}
+
+    def get_account(self, account_id):
+        for item in self.accounts:
+            if item["id"] == int(account_id):
+                return dict(item)
+        raise site.Sub2Error("账户不存在", status=404)
+
+    def delete_account(self, account_id):
+        self.deleted.append(int(account_id))
+        self.accounts = [
+            item for item in self.accounts if item["id"] != int(account_id)
+        ]
+        return {"id": int(account_id), "status": "deleted"}
 
     def update_credentials(self, account_id, credentials):
         self.updated_credentials.append((account_id, credentials))
@@ -512,6 +526,131 @@ class Sub2EndpointTests(unittest.TestCase):
         self.assertEqual(data["summary"]["updated"], 1)
         self.assertEqual(self.fake.updated_notes[0][0], 101)
         self.assertIn("基础邮箱", data["items"][0]["message"])
+
+    def test_export_notes_supports_account_ids_subset(self):
+        resp = self.client.post(
+            "/api/sub2/notes/export",
+            json={"group_id": 75, "account_ids": [101]},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertEqual(data["count"], 1)
+        self.assertIn(note_line("a@b.com"), data["text"])
+        self.assertNotIn("err2@b.com", data["text"])
+
+    def test_delete_error_account(self):
+        resp = self.client.post(
+            "/api/sub2/accounts/delete",
+            json={"account_id": 103, "group_id": 75},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["deleted_id"], 103)
+        self.assertEqual(data["email"], "err2@b.com")
+        self.assertEqual(self.fake.deleted, [103])
+        self.assertFalse(any(item["id"] == 103 for item in self.fake.accounts))
+
+    def test_delete_active_account_rejected(self):
+        resp = self.client.post(
+            "/api/sub2/accounts/delete",
+            json={"account_id": 101, "group_id": 75},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("只允许删除状态为 error", resp.json()["detail"])
+        self.assertEqual(self.fake.deleted, [])
+
+    def test_delete_account_outside_group_rejected(self):
+        self.fake.accounts[2]["group_ids"] = [99]
+        resp = self.client.post(
+            "/api/sub2/accounts/delete",
+            json={"account_id": 103, "group_id": 75},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("不在当前所选分组", resp.json()["detail"])
+        self.assertEqual(self.fake.deleted, [])
+
+    def test_export_sub2api_relogins_and_provides_downloads(self):
+        def fake_reauth(line, settings, on_step=None):
+            return fake_reauth_result(line.email)
+
+        with mock.patch("app.jobs.reauth_account", side_effect=fake_reauth) as reauth:
+            resp = self.client.post(
+                "/api/sub2/export/sub2api",
+                json={"group_id": 75},
+                headers=self.headers,
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            snap = resp.json()
+            self.assertEqual(snap["mode"], "sub2-export")
+            self.assertEqual(snap["total"], 2)
+            self.assertEqual(len(snap["errors"]), 2)
+            finished = self.wait_job(snap["job_id"])
+        self.assertTrue(finished["finished"])
+        self.assertEqual(finished["ok"], 2)
+        self.assertEqual(finished["failed"], 0)
+        self.assertEqual(reauth.call_count, 2)
+        labels = [step["label"] for step in finished["accounts"][0]["steps"]]
+        self.assertIn("生成导出文件", labels)
+        self.assertTrue(
+            all(step["status"] == "done" for step in finished["accounts"][0]["steps"])
+        )
+        self.assertEqual(
+            sorted(account_id for account_id, _ in self.fake.updated_credentials),
+            [101, 103],
+        )
+        self.assertEqual(self.fake.cleared, [103])
+        download = self.client.get(
+            f"/api/job/{snap['job_id']}/download/sub2-merged",
+            headers=self.headers,
+        )
+        self.assertEqual(download.status_code, 200, download.text)
+        payload = download.json()
+        self.assertEqual(len(payload["accounts"]), 2)
+        emails = {item["credentials"]["email"] for item in payload["accounts"]}
+        self.assertEqual(emails, {"a@b.com", "err2@b.com"})
+        for kind in ("sub2-single", "cpa", "cockpit"):
+            bundle = self.client.get(
+                f"/api/job/{snap['job_id']}/download/{kind}",
+                headers=self.headers,
+            )
+            self.assertEqual(bundle.status_code, 200, kind)
+
+    def test_export_sub2api_selected_only(self):
+        def fake_reauth(line, settings, on_step=None):
+            return fake_reauth_result(line.email)
+
+        with mock.patch("app.jobs.reauth_account", side_effect=fake_reauth):
+            resp = self.client.post(
+                "/api/sub2/export/sub2api",
+                json={"group_id": 75, "account_ids": [103]},
+                headers=self.headers,
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            snap = resp.json()
+            self.assertEqual(snap["total"], 1)
+            finished = self.wait_job(snap["job_id"])
+        self.assertEqual(finished["accounts"][0]["account_id"], 103)
+        download = self.client.get(
+            f"/api/job/{snap['job_id']}/download/sub2-merged",
+            headers=self.headers,
+        )
+        payload = download.json()
+        self.assertEqual(len(payload["accounts"]), 1)
+        self.assertEqual(payload["accounts"][0]["credentials"]["email"], "err2@b.com")
+
+    def test_export_sub2api_without_usable_accounts_rejected(self):
+        resp = self.client.post(
+            "/api/sub2/export/sub2api",
+            json={"group_id": 75, "account_ids": [102]},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("没有可重登导出的账号", resp.json()["detail"])
 
 
 if __name__ == "__main__":

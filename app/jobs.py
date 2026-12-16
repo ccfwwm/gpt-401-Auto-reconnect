@@ -16,6 +16,7 @@ from .engine import (
     STEPS_LOGIN,
     STEPS_REDEEM,
     STEPS_SUB2,
+    STEPS_SUB2_EXPORT,
     STEPS_SUB2_IMPORT,
     ReauthError,
     reauth_account,
@@ -35,6 +36,7 @@ MODE_REDEEM = "redeem"
 MODE_CONVERT = "convert"
 MODE_SUB2 = "sub2"
 MODE_SUB2_IMPORT = "sub2-import"
+MODE_SUB2_EXPORT = "sub2-export"
 
 
 def step_labels(mode: str) -> list[tuple[str, str]]:
@@ -44,6 +46,8 @@ def step_labels(mode: str) -> list[tuple[str, str]]:
         return list(STEPS_REDEEM)
     if mode == MODE_SUB2_IMPORT:
         return list(STEPS_SUB2_IMPORT)
+    if mode == MODE_SUB2_EXPORT:
+        return list(STEPS_SUB2_EXPORT)
     if mode == MODE_SUB2:
         return list(STEPS_SUB2)
     return list(STEPS_LOGIN)
@@ -350,6 +354,44 @@ class JobManager:
         self.executor.submit(self._run_sub2_import_job, job, items, client)
         return job
 
+    def create_sub2_export_job(
+        self,
+        items: list[dict],
+        *,
+        client,
+        owner_ip: str = "",
+        errors: list[str] | None = None,
+    ) -> Job:
+        """items: [{email, account_id, account_status, line}] -> 重登写回并生成全格式导出文件。"""
+        job = Job(
+            job_id=uuid.uuid4().hex,
+            created_at=time.time(),
+            mode=MODE_SUB2_EXPORT,
+            owner_ip=str(owner_ip or ""),
+            errors=list(errors or []),
+            sub2_items=list(items),
+        )
+        for item in items:
+            line = item.get("line")
+            email = str(item.get("email") or (line.email if line else ""))
+            state = AccountState(
+                email=email,
+                mode=MODE_SUB2_EXPORT,
+                account_id=int(item.get("account_id") or 0),
+            )
+            state.begin_steps(step_labels(MODE_SUB2_EXPORT))
+            job.accounts.append(state)
+        with self.lock:
+            self.jobs[job.job_id] = job
+        self.executor.submit(
+            self._run_sub2_job,
+            job,
+            items,
+            client,
+            True,
+        )
+        return job
+
     def get(self, job_id: str) -> Job | None:
         with self.lock:
             return self.jobs.get(str(job_id or ""))
@@ -489,6 +531,7 @@ class JobManager:
         job: Job,
         items: list[dict],
         client,
+        export_outputs: bool = False,
     ) -> None:
         def fail(state: AccountState, message: str) -> None:
             with job.lock:
@@ -560,13 +603,19 @@ class JobManager:
                     "recover",
                     "已清除错误状态" if needs_recover else "账号无需恢复",
                 )
+                if export_outputs:
+                    state.mark("export", "已生成导出文件")
                 state.plan_type = str(result.get("plan_type") or "")
+                state.result = result if export_outputs else None
                 state.status = DONE
-                state.message = (
-                    "重登成功，已写回 sub2api 并恢复调度"
-                    if needs_recover
-                    else "重登成功，已写回 sub2api"
-                )
+                if export_outputs:
+                    state.message = "重登成功，已写回 sub2api 并生成导出文件"
+                else:
+                    state.message = (
+                        "重登成功，已写回 sub2api 并恢复调度"
+                        if needs_recover
+                        else "重登成功，已写回 sub2api"
+                    )
                 state.finished_at = time.time()
                 state.finish_steps()
 
@@ -575,6 +624,24 @@ class JobManager:
             for state in job.accounts
             if state.status == DONE
         )
+        if export_outputs:
+            results = [
+                {
+                    "email": state.email,
+                    "plan_type": state.plan_type,
+                    "status": "ok",
+                    "payloads": (state.result or {}).get("payloads") or {},
+                }
+                for state in job.accounts
+                if state.status == DONE
+            ]
+            outputs = collect_outputs(results)
+            for state in job.accounts:
+                state.result = None
+            with job.lock:
+                job.outputs = outputs
+                job.finished_at = time.time()
+            return
         with job.lock:
             job.outputs = {"source": "sub2", "count": ok}
             job.finished_at = time.time()

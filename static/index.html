@@ -247,17 +247,25 @@
   /* Sub2 账号表 */
   .sub2-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .sub2-filters input[type=text]{width:220px;height:34px;font-size:12.5px}
-  .sub2-filters select.s2-input{width:170px;height:34px;font-size:12.5px;background-position:calc(100% - 16px) 14px,calc(100% - 11px) 14px}
+  .sub2-filters select.s2-input{width:150px;height:34px;font-size:12.5px;background-position:calc(100% - 16px) 14px,calc(100% - 11px) 14px}
+  .filters-spacer{flex:1 1 auto}
+  .bulk-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;padding-top:10px;border-top:1px dashed rgba(148,163,184,.14)}
+  .bulk-label{font-size:12px;color:var(--faint);white-space:nowrap}
+  .bulk-label strong{color:#dbe6fb;font-weight:650}
+  .mini-btn.accent{color:#071a16;background:linear-gradient(135deg,#34d399,#2dd4bf);border-color:transparent;font-weight:650}
+  .mini-btn.accent:hover{color:#071a16;filter:brightness(1.05);background:linear-gradient(135deg,#34d399,#2dd4bf)}
   .sub2-scroll{
-    max-height:440px;overflow:auto;border:1px solid var(--line);border-radius:13px;margin-top:12px;
+    max-height:470px;overflow:auto;border:1px solid var(--line);border-radius:13px;margin-top:12px;
     background:rgba(7,11,20,.45)
   }
-  .sub2-table{width:100%;border-collapse:collapse;font-size:12.8px;table-layout:fixed}
+  .sub2-table{width:100%;border-collapse:collapse;font-size:12.8px;table-layout:fixed;min-width:780px}
   .sub2-table col.col-check{width:40px}
-  .sub2-table col.col-account{width:35%}
-  .sub2-table col.col-status{width:92px}
-  .sub2-table col.col-id{width:68px}
-  .sub2-table th,.sub2-table td{padding:10px 10px;border-bottom:1px solid rgba(148,163,184,.08);text-align:left;vertical-align:middle}
+  .sub2-table col.col-account{width:31%}
+  .sub2-table col.col-status{width:86px}
+  .sub2-table col.col-actions{width:148px}
+  .sub2-table col.col-id{width:58px}
+  .sub2-table th,.sub2-table td{padding:9px 10px;border-bottom:1px solid rgba(148,163,184,.08);text-align:left;vertical-align:middle}
+  .sub2-table th.actions-head,.sub2-table td.actions{text-align:right}
   .sub2-table tr:last-child td{border-bottom:none}
   .sub2-table th{
     color:var(--muted);font-weight:550;font-size:11px;letter-spacing:.04em;text-transform:uppercase;
@@ -265,12 +273,24 @@
   }
   .sub2-table tbody tr{transition:background .12s ease}
   .sub2-table tbody tr:hover{background:rgba(91,157,255,.045)}
-  .sub2-table td.mail{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.3px;color:#dbe5f8;word-break:break-word;overflow-wrap:anywhere}
-  .sub2-table td.id{color:var(--faint);font-variant-numeric:tabular-nums}
+  .sub2-table td.mail{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;color:#dbe5f8;word-break:break-word;overflow-wrap:anywhere}
+  .sub2-table td.id{color:var(--faint);font-variant-numeric:tabular-nums;font-size:11.5px}
   .sub2-table .preview{color:var(--faint);font-size:11px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-all;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .sub2-table td.notes{color:var(--muted)}
   .sub2-table td.notes .preview{color:#7b89a8}
   .sub2-table .notes-pills{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+  .row-actions{display:flex;gap:6px;justify-content:flex-end;align-items:center;flex-wrap:nowrap}
+  .row-btn{
+    height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--line);
+    background:rgba(10,17,32,.55);color:#b9c5df;font-size:11.5px;font-family:inherit;cursor:pointer;
+    white-space:nowrap;transition:all .15s ease
+  }
+  .row-btn:hover:not(:disabled){border-color:var(--line-strong);color:#fff;background:rgba(20,29,50,.9)}
+  .row-btn.primary{color:#8cc2ff;border-color:rgba(91,157,255,.34);background:rgba(91,157,255,.08)}
+  .row-btn.primary:hover:not(:disabled){color:#cfe4ff;border-color:rgba(91,157,255,.55);background:rgba(91,157,255,.14)}
+  .row-btn.danger{color:#ff9aa8;border-color:rgba(251,113,133,.34);background:rgba(251,113,133,.07)}
+  .row-btn.danger:hover:not(:disabled){color:#fff;border-color:rgba(251,113,133,.55);background:rgba(251,113,133,.14)}
+  .row-btn:disabled{opacity:.34;cursor:not-allowed}
   .checkbox-cell{width:40px;text-align:center !important}
   .sub2-check{accent-color:#5b9dff;width:15px;height:15px;cursor:pointer}
   .table-empty{color:var(--faint);text-align:center;padding:26px 10px !important}
@@ -322,7 +342,7 @@
   }
   .gh-slot.is-ready{display:inline-flex}
 
-  @media(max-width:980px){
+  @media(max-width:1180px){
     .workspace{grid-template-columns:1fr}
     .side{position:static}
     .tabs{flex-direction:row;overflow-x:auto;padding-bottom:4px}
@@ -334,7 +354,7 @@
     .app{padding:16px 12px 80px}
     .pane{padding:18px 14px}
     .settings-grid{grid-template-columns:1fr}
-    .sub2-table{min-width:640px}
+    .sub2-table{min-width:860px}
     .sub2-filters input[type=text]{width:100%}
     .topbar{align-items:flex-start}
     .corner{right:10px;bottom:10px}
@@ -537,9 +557,21 @@
               <option value="missing">缺少账号备注</option>
               <option value="notes_ok">备注可重登</option>
             </select>
-            <button class="mini-btn" id="sub2-refresh" type="button">刷新账号列表</button>
+            <button class="mini-btn" id="sub2-refresh" type="button">刷新列表</button>
+            <span class="filters-spacer"></span>
+            <button class="mini-btn" id="sub2-export-txt" type="button" title="按 邮箱----密码----2fa----取码链接 格式导出当前分组全部账号行">导出全部 TXT</button>
+            <button class="mini-btn accent" id="sub2-export-sub2" type="button" title="重登勾选或全部可重登账号，生成 Sub2 合并 json / 单独 zip / CPA / Cockpit 文件">导出 Sub2 格式</button>
+            <span class="status" id="status-sub2-export"></span>
+          </div>
+          <div class="bulk-bar">
+            <span class="bulk-label">已选 <strong id="sub2-selected-count">0</strong> 个</span>
+            <button class="mini-btn" id="sub2-select-all" type="button">全选当前</button>
             <button class="mini-btn" id="sub2-select-error" type="button">勾选错误账号</button>
             <button class="mini-btn" id="sub2-select-none" type="button">取消勾选</button>
+            <span class="filters-spacer"></span>
+            <button class="mini-btn" id="sub2-relogin-selected" type="button">重登勾选账号</button>
+            <button class="mini-btn accent" id="sub2-relogin-error" type="button">一键重登错误账号</button>
+            <span class="status" id="status-sub2"></span>
           </div>
           <div class="sub2-scroll">
             <table class="sub2-table">
@@ -548,15 +580,33 @@
                 <col class="col-account" />
                 <col class="col-status" />
                 <col />
+                <col class="col-actions" />
                 <col class="col-id" />
               </colgroup>
               <thead>
-                <tr><th class="checkbox-cell"></th><th>邮箱 / 名称</th><th>状态</th><th>备注</th><th>ID</th></tr>
+                <tr>
+                  <th class="checkbox-cell"><input type="checkbox" id="sub2-check-all" class="sub2-check" title="全选当前列表" /></th>
+                  <th>邮箱 / 名称</th>
+                  <th>状态</th>
+                  <th>备注</th>
+                  <th class="actions-head">操作</th>
+                  <th>ID</th>
+                </tr>
               </thead>
               <tbody id="sub2-account-rows">
-                <tr><td colspan="5" class="table-empty">保存设置后点击「刷新账号列表」</td></tr>
+                <tr><td colspan="6" class="table-empty">保存设置后点击「刷新列表」</td></tr>
               </tbody>
             </table>
+          </div>
+          <div class="progress hidden" id="progress-sub2">
+            <div class="bar"><i></i></div>
+            <ul class="accounts"></ul>
+            <div class="downloads hidden"></div>
+          </div>
+          <div class="progress hidden" id="progress-sub2-export">
+            <div class="bar"><i></i></div>
+            <ul class="accounts"></ul>
+            <div class="downloads"></div>
           </div>
         </div>
 
@@ -568,7 +618,7 @@
         <textarea id="text-sub2-notes" class="sub2-notes-area" placeholder="user@icloud.com----password----ABCDEFGHIJKLMNOPQRSTUVWXYZ234567----http://.../getcode?id=user@icloud.com"></textarea>
         <div class="row">
           <button class="btn blue" id="sub2-sync" type="button">同步备注到 Sub2</button>
-          <button class="mini-btn" id="sub2-export" type="button">一键读取备注账号行</button>
+          <button class="mini-btn" id="sub2-export" type="button">读取备注到输入框</button>
           <span class="status" id="sub2-sync-status"></span>
         </div>
         <ul class="sub2-sync-list hidden" id="sub2-sync-result"></ul>
@@ -584,21 +634,6 @@
           </div>
         </div>
         <div class="progress hidden" id="progress-sub2-import">
-          <div class="bar"><i></i></div>
-          <ul class="accounts"></ul>
-          <div class="downloads hidden"></div>
-        </div>
-
-        <div class="section-title gold"><span class="bar-dot"></span>一键重登已存在账号</div>
-        <p class="tip" style="margin:-4px 0 12px">
-          读取备注里的账号信息完成协议重登，成功后写回 sub2api 新凭证；状态为 error 的账号会自动清除错误状态恢复调度。
-        </p>
-        <div class="row" style="margin-top:0">
-          <button class="btn gold" id="sub2-relogin-error" type="button">一键重登错误账号</button>
-          <button class="btn blue" id="sub2-relogin-selected" type="button">重登勾选账号</button>
-          <span class="status" id="status-sub2"></span>
-        </div>
-        <div class="progress hidden" id="progress-sub2">
           <div class="bar"><i></i></div>
           <ul class="accounts"></ul>
           <div class="downloads hidden"></div>
@@ -640,6 +675,7 @@ const modeOutputs = {
   redeem: ["cpa", "sub2-merged", "sub2-single", "cockpit"],
   sub2: [],
   "sub2-import": [],
+  "sub2-export": ["sub2-merged", "sub2-single", "cpa", "cockpit"],
 };
 const outputLabels = {
   "cpa": ["CPA 文件", "单个邮箱一个 json"],
@@ -678,6 +714,7 @@ function showPane(mode){
 
 function selectedOutputs(mode){
   if (mode === "reauth") return modeOutputs.reauth;
+  if (mode === "sub2-export") return modeOutputs["sub2-export"];
   if (mode === "sub2" || mode === "sub2-import") return [];
   const picked = [...$("checks-redeem").querySelectorAll("input:checked")].map((el) => el.value);
   return picked.length ? picked : modeOutputs.redeem;
@@ -734,12 +771,12 @@ function renderSnapshot(mode, snap){
     status.textContent = `完成：成功 ${snap.ok}，失败 ${snap.failed}，总耗时 ${snap.elapsed || 0}s${errHint}`;
   }
   status.className = "status " + (snap.failed ? "error" : "ok");
-  if (mode === "sub2" || mode === "sub2-import"){
+  if (mode === "sub2" || mode === "sub2-import" || mode === "sub2-export"){
     if (sub2FinishedJob !== snap.job_id){
       sub2FinishedJob = snap.job_id;
       setTimeout(() => { if (sub2Initialized) loadSub2Accounts().catch(() => {}); }, 400);
     }
-    return;
+    if (mode !== "sub2-export") return;
   }
   const box = pane.querySelector(".downloads");
   box.innerHTML = "";
@@ -958,21 +995,39 @@ async function loadSub2Accounts(){
     `共 ${s.total || 0} 个 · active ${s.active || 0} · error ${s.error || 0} · 可重登 ${s.can_relogin || 0} · 缺备注 ${s.missing_notes || 0}`, "");
 }
 
-function renderSub2Accounts(){
+function filteredSub2Accounts(){
   const filter = $("sub2-status-filter").value;
-  const rows = sub2Accounts.filter((item) => {
+  return sub2Accounts.filter((item) => {
     if (filter === "error") return item.status === "error";
     if (filter === "missing") return item.notes_state === "empty";
     if (filter === "notes_ok") return item.notes_state === "ok";
     return true;
   });
+}
+
+function updateSub2SelectedUI(rows){
+  const visibleIds = (rows || filteredSub2Accounts()).map((item) => Number(item.id || 0));
+  const selectedVisible = visibleIds.filter((id) => sub2Selected.has(id)).length;
+  const countEl = $("sub2-selected-count");
+  if (countEl) countEl.textContent = String(sub2Selected.size);
+  const all = $("sub2-check-all");
+  if (all){
+    all.checked = visibleIds.length > 0 && selectedVisible === visibleIds.length;
+    all.indeterminate = selectedVisible > 0 && selectedVisible < visibleIds.length;
+  }
+}
+
+function renderSub2Accounts(){
+  const rows = filteredSub2Accounts();
+  updateSub2SelectedUI(rows);
   const tbody = $("sub2-account-rows");
   if (!rows.length){
-    tbody.innerHTML = '<tr><td colspan="5" class="table-empty">没有符合条件的账号</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="table-empty">没有符合条件的账号</td></tr>';
     return;
   }
   tbody.innerHTML = rows.map((item) => {
-    const checked = sub2Selected.has(item.id) ? "checked" : "";
+    const id = Number(item.id || 0);
+    const checked = sub2Selected.has(id) ? "checked" : "";
     const statusCls = item.status === "active" ? "ok" : (item.status === "error" ? "bad" : "");
     let notesPill = "";
     let notesExtra = "";
@@ -991,12 +1046,20 @@ function renderSub2Accounts(){
     }
     const nameLine = item.email && item.name && item.name !== item.email
       ? `<div class="preview" title="${esc(item.name)}">${esc(item.name)}</div>` : "";
+    const reloginTitle = item.can_relogin
+      ? "重登此账号并写回新凭证"
+      : (item.notes_state === "ok" ? "当前状态不支持重登" : "备注无效或缺失，无法重登");
+    let actions = `<button type="button" class="row-btn primary" data-row-action="relogin" data-id="${id}" ${item.can_relogin ? "" : "disabled"} title="${reloginTitle}">重登</button>`;
+    if (item.status === "error"){
+      actions += `<button type="button" class="row-btn danger" data-row-action="delete" data-id="${id}" data-email="${esc(item.email || item.name || "")}" title="永久删除此错误账号">删除</button>`;
+    }
     return `<tr>
-      <td class="checkbox-cell"><input type="checkbox" class="sub2-check" data-id="${Number(item.id || 0)}" ${checked} /></td>
+      <td class="checkbox-cell"><input type="checkbox" class="sub2-check" data-id="${id}" ${checked} /></td>
       <td class="mail">${esc(item.email || item.name || "（无邮箱）")}${nameLine}</td>
       <td><span class="pill ${statusCls}">${esc(item.status || "-")}</span></td>
       <td class="notes"><div class="notes-pills">${notesPill}</div>${notesExtra}</td>
-      <td class="id">${Number(item.id || 0)}</td>
+      <td class="actions"><div class="row-actions">${actions}</div></td>
+      <td class="id">${id}</td>
     </tr>`;
   }).join("");
 }
@@ -1073,11 +1136,95 @@ async function startSub2Import(){
   }
 }
 
-async function startSub2Relogin(mode){
+function downloadTextFile(filename, text, mime="text/plain;charset=utf-8"){
+  const blob = new Blob([text], {type: mime});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function fileStamp(){
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+}
+
+async function exportSub2Txt(){
+  if (!sub2Settings || !sub2Settings.key_configured){
+    setStatus("status-sub2-export", "请先保存 sub2api 地址和 Key", "error");
+    return;
+  }
+  setStatus("status-sub2-export", "生成 TXT 中…", "");
+  try {
+    const data = await sub2Json("/api/sub2/notes/export", {group_id: sub2GroupId()});
+    if (!data.count){
+      setStatus("status-sub2-export", "没有可导出的账号备注", "error");
+      return;
+    }
+    downloadTextFile(`sub2-accounts-${fileStamp()}.txt`, (data.text || "") + "\n");
+    setStatus("status-sub2-export",
+      `已导出 ${data.count} 条账号行 TXT（分组共 ${data.total_accounts || 0} 个账号）`, "ok");
+  } catch(err) {
+    setStatus("status-sub2-export", err.message, "error");
+  }
+}
+
+async function exportSub2Formats(){
+  if (!sub2Settings || !sub2Settings.key_configured){
+    setStatus("status-sub2-export", "请先保存 sub2api 地址和 Key", "error");
+    return;
+  }
+  const ids = [...sub2Selected];
+  const scope = ids.length ? `已勾选的 ${ids.length} 个账号` : "当前分组全部可重登账号";
+  const ok = window.confirm(
+    `将通过协议重登${scope}，成功后写回新凭证并生成 Sub2 合并 json、Sub2 单独 zip、CPA、Cockpit 文件。是否继续？`
+  );
+  if (!ok) return;
+  const btn = $("sub2-export-sub2");
+  btn.disabled = true;
+  setStatus("status-sub2-export", "提交中…", "");
+  try {
+    const data = await sub2Json("/api/sub2/export/sub2api", {
+      account_ids: ids,
+      group_id: sub2GroupId(),
+    });
+    currentJob = data.job_id;
+    renderSnapshot("sub2-export", data);
+    $("progress-sub2-export").scrollIntoView({behavior: "smooth", block: "nearest"});
+    await watch("sub2-export");
+  } catch(err) {
+    setStatus("status-sub2-export", err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function submitSub2Relogin(body, btn){
   if (!sub2Settings || !sub2Settings.key_configured){
     setStatus("status-sub2", "请先保存 sub2api 地址和 Key", "error");
     return;
   }
+  if (btn) btn.disabled = true;
+  setStatus("status-sub2", "提交中…", "");
+  try {
+    const data = await sub2Json("/api/sub2/relogin", body);
+    currentJob = data.job_id;
+    renderSnapshot("sub2", data);
+    $("progress-sub2").scrollIntoView({behavior: "smooth", block: "nearest"});
+    await watch("sub2");
+  } catch(err) {
+    setStatus("status-sub2", err.message, "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function startSub2Relogin(mode){
   let body;
   if (mode === "selected"){
     const ids = [...sub2Selected];
@@ -1087,17 +1234,35 @@ async function startSub2Relogin(mode){
     body = {group_id: sub2GroupId(), only_error: true};
   }
   const btn = $(mode === "selected" ? "sub2-relogin-selected" : "sub2-relogin-error");
-  btn.disabled = true;
-  setStatus("status-sub2", "提交中…", "");
+  await submitSub2Relogin(body, btn);
+}
+
+function reloginOneAccount(accountId, btn){
+  return submitSub2Relogin(
+    {account_ids: [accountId], group_id: sub2GroupId(), only_error: false},
+    btn,
+  );
+}
+
+async function deleteSub2Account(accountId, email, btn){
+  if (!sub2Settings || !sub2Settings.key_configured){
+    setStatus("sub2-list-status", "请先保存 sub2api 地址和 Key", "error");
+    return;
+  }
+  const label = email ? `${email} (#${accountId})` : `#${accountId}`;
+  if (!window.confirm(`确定永久删除错误账号 ${label}？该操作不可恢复。`)) return;
+  if (btn) btn.disabled = true;
+  setStatus("sub2-list-status", "正在删除…", "");
   try {
-    const data = await sub2Json("/api/sub2/relogin", body);
-    currentJob = data.job_id;
-    renderSnapshot("sub2", data);
-    await watch("sub2");
+    await sub2Json("/api/sub2/accounts/delete", {account_id: accountId, group_id: sub2GroupId()});
+    sub2Selected.delete(accountId);
+    await loadSub2Accounts();
+    const status = $("sub2-list-status");
+    status.textContent = `已删除错误账号 ${label} · ` + status.textContent;
+    status.className = "status ok";
   } catch(err) {
-    setStatus("status-sub2", err.message, "error");
-  } finally {
-    btn.disabled = false;
+    setStatus("sub2-list-status", err.message, "error");
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -1187,6 +1352,33 @@ $("sub2-account-rows").addEventListener("change", (event) => {
   if (!el.classList || !el.classList.contains("sub2-check")) return;
   const id = Number(el.dataset.id || 0);
   if (el.checked) sub2Selected.add(id); else sub2Selected.delete(id);
+  updateSub2SelectedUI();
+});
+$("sub2-account-rows").addEventListener("click", (event) => {
+  const btn = event.target.closest("[data-row-action]");
+  if (!btn || btn.disabled) return;
+  const id = Number(btn.dataset.id || 0);
+  if (!id) return;
+  if (btn.dataset.rowAction === "relogin"){
+    reloginOneAccount(id, btn);
+  } else if (btn.dataset.rowAction === "delete"){
+    deleteSub2Account(id, btn.dataset.email || "", btn);
+  }
+});
+$("sub2-check-all").addEventListener("change", (event) => {
+  const checked = !!event.target.checked;
+  filteredSub2Accounts().forEach((item) => {
+    const id = Number(item.id || 0);
+    if (!id) return;
+    if (checked) sub2Selected.add(id); else sub2Selected.delete(id);
+  });
+  renderSub2Accounts();
+});
+$("sub2-select-all").addEventListener("click", () => {
+  const rows = filteredSub2Accounts();
+  rows.forEach((item) => sub2Selected.add(Number(item.id || 0)));
+  renderSub2Accounts();
+  setStatus("status-sub2", `已全选当前 ${rows.length} 个账号`, "");
 });
 $("sub2-select-error").addEventListener("click", () => {
   const errorAccounts = sub2Accounts.filter((item) => item.status === "error");
@@ -1194,17 +1386,19 @@ $("sub2-select-error").addEventListener("click", () => {
   usable.forEach((item) => sub2Selected.add(item.id));
   renderSub2Accounts();
   const skipped = errorAccounts.length - usable.length;
-  setStatus("sub2-list-status",
+  setStatus("status-sub2",
     `已勾选 ${usable.length} 个可重登的错误账号${skipped ? `，${skipped} 个缺少或无效备注未勾选` : ""}`,
     skipped ? "" : "ok");
 });
 $("sub2-select-none").addEventListener("click", () => {
   sub2Selected.clear();
   renderSub2Accounts();
-  setStatus("sub2-list-status", "已取消勾选", "");
+  setStatus("status-sub2", "已取消勾选", "");
 });
 $("sub2-sync").addEventListener("click", syncSub2Notes);
 $("sub2-export").addEventListener("click", exportSub2Notes);
+$("sub2-export-txt").addEventListener("click", exportSub2Txt);
+$("sub2-export-sub2").addEventListener("click", exportSub2Formats);
 $("sub2-import").addEventListener("click", startSub2Import);
 $("sub2-relogin-error").addEventListener("click", () => startSub2Relogin("error"));
 $("sub2-relogin-selected").addEventListener("click", () => startSub2Relogin("selected"));

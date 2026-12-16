@@ -230,6 +230,22 @@ class ClientTests(unittest.TestCase):
         with self.assertRaises(Sub2Error):
             client.create_account(group_id=0, name="x@b.com", notes="", credentials={})
 
+    def test_delete_account_request_and_forbidden_hint(self):
+        client = make_client(
+            [
+                FakeResponse(payload={"code": 0, "data": {"id": 5, "status": "error"}}),
+                FakeResponse(403, payload={"code": 403, "message": "操作未授权"}),
+            ]
+        )
+        client.delete_account(5)
+        call = client.session.calls[0]
+        self.assertEqual(call["method"], "DELETE")
+        self.assertTrue(call["url"].endswith("/api/v1/admin/accounts/5"))
+        with self.assertRaises(Sub2Error) as ctx:
+            client.delete_account(5)
+        self.assertEqual(ctx.exception.status, 403)
+        self.assertIn("accounts.delete", str(ctx.exception))
+
     def test_http_error_message_from_envelope(self):
         client = make_client(
             [FakeResponse(403, payload={"code": 403, "message": "账户字段未授权"})]
