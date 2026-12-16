@@ -2292,11 +2292,19 @@ class OAuthClient:
                 return next_url
 
             details = self._response_error_details(verify_response)
+            error_code = str(details["code"] or details["type"] or "").strip()
+            error_message = str(details["message"] or "").lower()
             self.last_oauth_error = (
-                details["code"]
-                or details["type"]
+                error_code
                 or f"mfa_totp_rejected_{verify_status}"
             )
+            if (
+                verify_status in (403, 404)
+                or error_code.lower()
+                in {"account_deactivated", "account_deleted"}
+                or "deleted or deactivated" in error_message
+            ):
+                break
             if verify_status == 429:
                 break
 

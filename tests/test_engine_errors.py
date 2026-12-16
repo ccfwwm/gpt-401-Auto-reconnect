@@ -31,6 +31,12 @@ class FailureReasonTests(unittest.TestCase):
             _failure_reason({"error": "mfa_totp_secret_required"}),
         )
 
+    def test_deactivated_account_hint(self):
+        self.assertIn(
+            "停用",
+            _failure_reason({"error": "account_deactivated"}),
+        )
+
     def test_generic_error_keeps_detail(self):
         reason = _failure_reason({"error": "oauth_callback_not_found"})
         self.assertIn("oauth_callback_not_found", reason)

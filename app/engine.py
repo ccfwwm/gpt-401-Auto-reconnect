@@ -136,6 +136,8 @@ ERROR_HINTS = {
         "请确认密码里是不是真的带 '-'"
     ),
     "rate_limit_exceeded": "登录被 OpenAI 限流了，等几分钟再试这个账号",
+    "account_deactivated": "该账号已被 OpenAI 删除或停用，无法重登",
+    "account_deleted": "该账号已被 OpenAI 删除或停用，无法重登",
 }
 
 
