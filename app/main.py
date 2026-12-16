@@ -17,18 +17,19 @@ from .admin_auth import COOKIE_NAME, AdminSessions, AdminStore
 from .config import load_settings
 from .convert import ConvertError
 from .formats import OUTPUT_KINDS, output_bundle
-from .engine import STEPS_CONVERT, STEPS_LOGIN, STEPS_REDEEM, STEPS_SUB2
+from .engine import STEPS_CONVERT, STEPS_LOGIN, STEPS_REDEEM, STEPS_SUB2, STEPS_SUB2_IMPORT
 from .jobs import MODE_REDEEM, JobManager
 from .parsing import AccountLineError, parse_account_lines
 from .security import RateLimiter, SessionTokens
 from .sub2api import Sub2Client, Sub2Error, normalize_base_url
 from .sub2notes import (
     RELOGIN_STATUSES,
+    build_account_index,
     build_notes_text,
     describe_account,
+    match_accounts,
     normalize_email,
     parse_notes_line,
-    primary_email,
 )
 from .sub2store import Sub2ConfigStore
 from .upstream import UpstreamError
@@ -197,7 +198,13 @@ async def guard(request: Request, call_next):
                 content={"detail": "会话校验失败，请刷新页面后重试"},
                 headers=SECURITY_HEADERS,
             )
-        limited = path in {"/api/submit", "/api/convert", "/api/sub2/notes/sync", "/api/sub2/relogin"}
+        limited = path in {
+            "/api/submit",
+            "/api/convert",
+            "/api/sub2/notes/sync",
+            "/api/sub2/relogin",
+            "/api/sub2/import",
+        }
         limited = limited or (path == "/api/sub2/settings" and request.method == "POST")
         if limited:
             allowed, retry_after = submit_limiter.allow(f"submit:{ip}")
@@ -260,6 +267,11 @@ class Sub2ReloginRequest(BaseModel):
     account_ids: list[int] = Field(default_factory=list)
     group_id: int = 0
     only_error: bool = True
+
+
+class Sub2ImportRequest(BaseModel):
+    text: str = Field(default="", max_length=200000)
+    group_id: int = 0
 
 
 class LoginRequest(BaseModel):
@@ -375,6 +387,7 @@ async def meta() -> dict:
             "redeem": [label for _key, label in STEPS_REDEEM],
             "convert": [label for _key, label in STEPS_CONVERT],
             "sub2": [label for _key, label in STEPS_SUB2],
+            "sub2-import": [label for _key, label in STEPS_SUB2_IMPORT],
         },
         "redeem_source": (
             "upstream" if manager.upstream.configured else "unconfigured"
@@ -511,18 +524,11 @@ async def sub2_notes_sync(payload: Sub2SyncRequest) -> dict:
         accounts = await asyncio.to_thread(client.list_accounts, group_id=group_id)
     except Sub2Error as exc:
         raise _sub2_http_error(exc) from exc
-    index: dict[str, list[dict]] = {}
-    for account in accounts:
-        email = primary_email(account)
-        if not email:
-            parsed = parse_notes_line(account.get("notes") or "")
-            email = parsed.email if parsed else ""
-        if email:
-            index.setdefault(normalize_email(email), []).append(account)
+    index = build_account_index(accounts)
     results: list[dict] = []
     counts = {"updated": 0, "unchanged": 0, "no_match": 0, "failed": 0}
     for line in lines:
-        matches = index.get(normalize_email(line.email), [])
+        matches, match_hint = match_accounts(index, line.email)
         if not matches:
             counts["no_match"] += 1
             results.append(
@@ -531,14 +537,16 @@ async def sub2_notes_sync(payload: Sub2SyncRequest) -> dict:
                     "account_id": 0,
                     "name": "",
                     "action": "no_match",
-                    "message": "分组内没有匹配该邮箱的账号",
+                    "message": match_hint or "分组内没有匹配该邮箱的账号",
                 }
             )
             continue
         account = matches[0]
         account_id = int(account.get("id") or 0)
         name = str(account.get("name") or "")
-        message = "匹配到多个账号，已更新第一个" if len(matches) > 1 else ""
+        message = match_hint
+        if len(matches) > 1:
+            message = (message + "；" if message else "") + "匹配到多个账号，已更新第一个"
         existing = str(account.get("notes") or "")
         try:
             new_notes = build_notes_text(existing, line)
@@ -597,6 +605,61 @@ async def sub2_notes_sync(payload: Sub2SyncRequest) -> dict:
         "summary": {**counts, "total": len(lines)},
         "errors": parse_errors,
     }
+
+
+@app.post("/api/sub2/import")
+async def sub2_import(payload: Sub2ImportRequest, request: Request) -> dict:
+    client, config = _sub2_client()
+    ip = _client_ip(request)
+    if manager.active_jobs_for_ip(ip) >= settings.max_jobs_per_ip:
+        raise HTTPException(
+            status_code=429,
+            detail="你还有任务在跑，等它跑完再提交",
+        )
+    group_id = _sub2_group_id(payload.group_id, config)
+    if group_id <= 0:
+        raise HTTPException(status_code=400, detail="请先选择要导入的默认分组")
+    try:
+        lines, parse_errors = parse_account_lines(
+            payload.text,
+            max_accounts=settings.max_accounts_per_submit,
+        )
+    except AccountLineError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        accounts = await asyncio.to_thread(client.list_accounts, group_id=group_id)
+    except Sub2Error as exc:
+        raise _sub2_http_error(exc) from exc
+    index = build_account_index(accounts)
+    items: list[dict] = []
+    job_errors = list(parse_errors)
+    seen: set[str] = set()
+    for line in lines:
+        key = normalize_email(line.email)
+        if key in seen:
+            job_errors.append(f"{line.email} 重复出现，已跳过")
+            continue
+        seen.add(key)
+        matches, _match_hint = match_accounts(index, line.email)
+        if matches:
+            account_id = int(matches[0].get("id") or 0)
+            job_errors.append(
+                f"{line.email} 已存在于分组（账号 #{account_id}），已跳过；如需更新备注请使用「同步备注」"
+            )
+            continue
+        items.append({"email": line.email, "line": line, "group_id": group_id})
+    if not items:
+        detail = "没有需要导入的新账号"
+        if job_errors:
+            detail += f"：{job_errors[0]}"
+        raise HTTPException(status_code=422, detail=detail)
+    job = manager.create_sub2_import_job(
+        items,
+        client=client,
+        owner_ip=ip,
+        errors=job_errors,
+    )
+    return job.snapshot()
 
 
 @app.post("/api/sub2/notes/export")

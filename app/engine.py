@@ -67,6 +67,16 @@ STEPS_SUB2 = [
     ("recover", "恢复调度状态"),
 ]
 
+STEPS_SUB2_IMPORT = [
+    ("read", "读取账号行"),
+    ("session", "建立干净会话"),
+    ("login", "登录 ChatGPT"),
+    ("mfa", "2FA 动态码校验"),
+    ("token", "换取 token"),
+    ("build", "生成凭证"),
+    ("import", "导入 Sub2"),
+]
+
 
 class ReauthError(RuntimeError):
     """单个账号重登失败。"""

@@ -103,6 +103,47 @@ def mask_line(line: AccountLine) -> str:
     return "----".join(parts)
 
 
+def base_email(value: str) -> str:
+    text = normalize_email(value)
+    if "@" not in text:
+        return text
+    local, domain = text.split("@", 1)
+    return f"{local.split('+', 1)[0]}@{domain}"
+
+
+def build_account_index(
+    accounts: list[dict],
+) -> tuple[dict[str, list[dict]], dict[str, list[dict]]]:
+    exact: dict[str, list[dict]] = {}
+    base: dict[str, list[dict]] = {}
+    for account in accounts:
+        email = account_email(account)
+        if not email:
+            continue
+        key = normalize_email(email)
+        exact.setdefault(key, []).append(account)
+        base.setdefault(base_email(key), []).append(account)
+    return exact, base
+
+
+def match_accounts(
+    index: tuple[dict[str, list[dict]], dict[str, list[dict]]],
+    email: str,
+) -> tuple[list[dict], str]:
+    """先精确匹配邮箱；未命中时按去掉 + 后缀的基础邮箱匹配（仅唯一命中）。"""
+    exact_index, base_index = index
+    key = normalize_email(email)
+    matches = exact_index.get(key) or []
+    if matches:
+        return list(matches), ""
+    candidates = base_index.get(base_email(key)) or []
+    if not candidates:
+        return [], ""
+    if len(candidates) == 1:
+        return list(candidates), "按基础邮箱匹配（忽略 + 后缀）"
+    return [], "基础邮箱匹配到多个账号，无法自动确定"
+
+
 def describe_account(account: dict) -> dict:
     notes = str(account.get("notes") or "")
     parsed = parse_notes_line(notes)
@@ -113,7 +154,7 @@ def describe_account(account: dict) -> dict:
         notes_state = "empty"
     elif parsed is None:
         notes_state = "unparsed"
-    elif email and email != notes_line_email:
+    elif email and base_email(email) != base_email(notes_line_email):
         notes_state = "email_mismatch"
     else:
         notes_state = "ok"

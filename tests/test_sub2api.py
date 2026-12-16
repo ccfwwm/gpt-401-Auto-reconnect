@@ -187,6 +187,49 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(calls[2]["method"], "POST")
         self.assertTrue(calls[2]["url"].endswith("/accounts/5/clear-error"))
 
+    def test_create_account_payload_and_forbidden_hint(self):
+        client = make_client(
+            [
+                FakeResponse(payload={"code": 0, "data": {"id": 9001, "status": "active"}}),
+                FakeResponse(403, payload={"code": 403, "message": "操作未授权"}),
+            ]
+        )
+        created = client.create_account(
+            group_id=75,
+            name="new@b.com",
+            notes="new@b.com----pw----SECRET",
+            credentials={"access_token": "a", "refresh_token": "r"},
+        )
+        self.assertEqual(created["id"], 9001)
+        call = client.session.calls[0]
+        self.assertEqual(call["method"], "POST")
+        self.assertTrue(call["url"].endswith("/api/v1/admin/accounts"))
+        self.assertEqual(
+            call["json"],
+            {
+                "name": "new@b.com",
+                "notes": "new@b.com----pw----SECRET",
+                "platform": "openai",
+                "type": "oauth",
+                "credentials": {"access_token": "a", "refresh_token": "r"},
+                "group_ids": [75],
+            },
+        )
+        with self.assertRaises(Sub2Error) as ctx:
+            client.create_account(
+                group_id=75,
+                name="x@b.com",
+                notes="",
+                credentials={"access_token": "a"},
+            )
+        self.assertEqual(ctx.exception.status, 403)
+        self.assertIn("accounts.create", str(ctx.exception))
+
+    def test_create_account_requires_group(self):
+        client = make_client([])
+        with self.assertRaises(Sub2Error):
+            client.create_account(group_id=0, name="x@b.com", notes="", credentials={})
+
     def test_http_error_message_from_envelope(self):
         client = make_client(
             [FakeResponse(403, payload={"code": 403, "message": "账户字段未授权"})]

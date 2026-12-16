@@ -16,6 +16,7 @@ from .engine import (
     STEPS_LOGIN,
     STEPS_REDEEM,
     STEPS_SUB2,
+    STEPS_SUB2_IMPORT,
     ReauthError,
     reauth_account,
 )
@@ -33,6 +34,7 @@ MODE_REAUTH = "reauth"
 MODE_REDEEM = "redeem"
 MODE_CONVERT = "convert"
 MODE_SUB2 = "sub2"
+MODE_SUB2_IMPORT = "sub2-import"
 
 
 def step_labels(mode: str) -> list[tuple[str, str]]:
@@ -40,7 +42,9 @@ def step_labels(mode: str) -> list[tuple[str, str]]:
         return list(STEPS_CONVERT)
     if mode == MODE_REDEEM:
         return list(STEPS_REDEEM)
-    if mode in {MODE_SUB2, "sub2"}:
+    if mode == MODE_SUB2_IMPORT:
+        return list(STEPS_SUB2_IMPORT)
+    if mode == MODE_SUB2:
         return list(STEPS_SUB2)
     return list(STEPS_LOGIN)
 
@@ -318,6 +322,34 @@ class JobManager:
         self.executor.submit(self._run_sub2_job, job, items, client)
         return job
 
+    def create_sub2_import_job(
+        self,
+        items: list[dict],
+        *,
+        client,
+        owner_ip: str = "",
+        errors: list[str] | None = None,
+    ) -> Job:
+        """items: [{email, line, group_id}] -> 重登并创建为 sub2api 新账号。"""
+        job = Job(
+            job_id=uuid.uuid4().hex,
+            created_at=time.time(),
+            mode=MODE_SUB2_IMPORT,
+            owner_ip=str(owner_ip or ""),
+            errors=list(errors or []),
+            sub2_items=list(items),
+        )
+        for item in items:
+            line = item.get("line")
+            email = str(item.get("email") or (line.email if line else ""))
+            state = AccountState(email=email, mode=MODE_SUB2_IMPORT)
+            state.begin_steps(step_labels(MODE_SUB2_IMPORT))
+            job.accounts.append(state)
+        with self.lock:
+            self.jobs[job.job_id] = job
+        self.executor.submit(self._run_sub2_import_job, job, items, client)
+        return job
+
     def get(self, job_id: str) -> Job | None:
         with self.lock:
             return self.jobs.get(str(job_id or ""))
@@ -424,6 +456,34 @@ class JobManager:
             job.redeem_cache[kind] = result
         return result
 
+    def _reauth_sub2_line(
+        self,
+        job: Job,
+        state: AccountState,
+        line: AccountLine,
+    ) -> tuple[dict | None, str]:
+        self._wait_slot()
+
+        def on_step(key: str, message: str = "", state=state) -> None:
+            with job.lock:
+                state.mark(key, message)
+                state.message = message or state.message
+
+        try:
+            result = reauth_account(line, self.settings, on_step=on_step)
+        except ReauthError as exc:
+            return None, str(exc)
+        except Exception as exc:  # noqa: BLE001 - 兜底，避免线程崩溃
+            return None, f"内部错误：{type(exc).__name__}"
+        self.cache.put(
+            line.email,
+            payloads=result["payloads"],
+            plan_type=str(result.get("plan_type") or ""),
+            account_id=str(result.get("account_id") or ""),
+            expires_at=str(result.get("expires_at") or ""),
+        )
+        return result, ""
+
     def _run_sub2_job(
         self,
         job: Job,
@@ -461,29 +521,10 @@ class JobManager:
                 state.message = "已读取备注账号信息"
                 state.mark("read", "已读取备注账号信息")
 
-            self._wait_slot()
-
-            def on_step(key: str, message: str = "", state=state) -> None:
-                with job.lock:
-                    state.mark(key, message)
-                    state.message = message or state.message
-
-            try:
-                result = reauth_account(line, self.settings, on_step=on_step)
-            except ReauthError as exc:
-                fail(state, str(exc))
+            result, error = self._reauth_sub2_line(job, state, line)
+            if result is None:
+                fail(state, error)
                 continue
-            except Exception as exc:  # noqa: BLE001 - 兜底，避免线程崩溃
-                fail(state, f"内部错误：{type(exc).__name__}")
-                continue
-
-            self.cache.put(
-                line.email,
-                payloads=result["payloads"],
-                plan_type=str(result.get("plan_type") or ""),
-                account_id=str(result.get("account_id") or ""),
-                expires_at=str(result.get("expires_at") or ""),
-            )
             try:
                 credentials = credentials_from_reauth(result)
             except Sub2Error as exc:
@@ -536,6 +577,78 @@ class JobManager:
         )
         with job.lock:
             job.outputs = {"source": "sub2", "count": ok}
+            job.finished_at = time.time()
+
+    def _run_sub2_import_job(
+        self,
+        job: Job,
+        items: list[dict],
+        client,
+    ) -> None:
+        def fail(state: AccountState, message: str) -> None:
+            with job.lock:
+                state.status = ERROR
+                state.message = message
+                state.finished_at = time.time()
+                state.finish_steps(failed=True)
+
+        for item, state in zip(items, job.accounts, strict=True):
+            line = item.get("line")
+            if line is None:
+                fail(state, str(item.get("error") or "缺少可解析的账号行"))
+                continue
+            with job.lock:
+                state.status = RUNNING
+                state.started_at = time.time()
+                state.message = "已读取账号行"
+                state.mark("read", "已读取账号行")
+
+            result, error = self._reauth_sub2_line(job, state, line)
+            if result is None:
+                fail(state, error)
+                continue
+            try:
+                credentials = credentials_from_reauth(result)
+            except Sub2Error as exc:
+                fail(state, f"重登成功但凭证组装失败：{exc}")
+                continue
+
+            with job.lock:
+                state.mark("build", "已生成新凭证")
+                state.mark("import", "正在创建 sub2api 账号")
+                state.message = "正在导入 sub2api"
+            target_group = int(item.get("group_id") or 0)
+            try:
+                created = client.create_account(
+                    group_id=target_group,
+                    name=line.email,
+                    notes=line.canonical,
+                    credentials=credentials,
+                )
+            except Sub2Error as exc:
+                fail(state, f"重登成功但导入 sub2api 失败：{exc}")
+                continue
+
+            created_id = int(created.get("id") or 0)
+            with job.lock:
+                state.account_id = created_id
+                state.mark(
+                    "import",
+                    f"已导入 sub2api（账号 #{created_id}）" if created_id else "已导入 sub2api",
+                )
+                state.plan_type = str(result.get("plan_type") or "")
+                state.status = DONE
+                state.message = (
+                    f"重登成功，已导入 sub2api（账号 #{created_id}）"
+                    if created_id
+                    else "重登成功，已导入 sub2api"
+                )
+                state.finished_at = time.time()
+                state.finish_steps()
+
+        ok = sum(1 for state in job.accounts if state.status == DONE)
+        with job.lock:
+            job.outputs = {"source": "sub2-import", "count": ok}
             job.finished_at = time.time()
 
     def _run_job(self, job: Job, accounts: list[AccountLine]) -> None:

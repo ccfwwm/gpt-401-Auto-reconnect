@@ -9,9 +9,12 @@ from app.sub2notes import (
     BLOCK_END,
     BLOCK_START,
     account_email,
+    base_email,
+    build_account_index,
     build_notes_text,
     describe_account,
     mask_line,
+    match_accounts,
     parse_notes_line,
     primary_email,
 )
@@ -128,6 +131,43 @@ class AccountDescribeTests(unittest.TestCase):
     def test_describe_inactive_cannot_relogin(self):
         info = describe_account(self.account(status="inactive"))
         self.assertFalse(info["can_relogin"])
+
+    def test_plus_alias_notes_are_not_treated_as_mismatch(self):
+        account = self.account(
+            credentials={"email": "a@b.com"},
+            notes=make_line(email="a+tag@b.com").canonical,
+        )
+        info = describe_account(account)
+        self.assertEqual(info["notes_state"], "ok")
+        self.assertTrue(info["can_relogin"])
+
+
+class AccountMatchingTests(unittest.TestCase):
+    def test_base_email_strips_plus_suffix(self):
+        self.assertEqual(base_email("User.Name+tag@iCloud.com"), "user.name@icloud.com")
+        self.assertEqual(base_email("plain@b.com"), "plain@b.com")
+
+    def test_match_exact_then_unique_base(self):
+        index = build_account_index(
+            [
+                {"id": 1, "credentials": {"email": "a@b.com"}},
+                {"id": 2, "credentials": {"email": "c@b.com"}},
+                {"id": 3, "credentials": {"email": "dup+one@b.com"}},
+                {"id": 4, "credentials": {"email": "dup+two@b.com"}},
+            ]
+        )
+        matches, hint = match_accounts(index, "a@b.com")
+        self.assertEqual([m["id"] for m in matches], [1])
+        self.assertEqual(hint, "")
+        matches, hint = match_accounts(index, "a+newtag@b.com")
+        self.assertEqual([m["id"] for m in matches], [1])
+        self.assertTrue(hint)
+        matches, hint = match_accounts(index, "missing@b.com")
+        self.assertEqual(matches, [])
+        self.assertEqual(hint, "")
+        matches, hint = match_accounts(index, "dup@b.com")
+        self.assertEqual(matches, [])
+        self.assertIn("多个", hint)
 
 
 if __name__ == "__main__":

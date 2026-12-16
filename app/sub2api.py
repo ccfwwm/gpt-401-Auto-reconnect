@@ -261,6 +261,37 @@ class Sub2Client:
     def update_credentials(self, account_id: int, credentials: dict) -> dict:
         return self.update_account(account_id, {"credentials": credentials})
 
+    def create_account(
+        self,
+        *,
+        group_id: int,
+        name: str,
+        notes: str,
+        credentials: dict,
+    ) -> dict:
+        target_group = int(group_id or 0)
+        if target_group <= 0:
+            raise Sub2Error("创建账号必须指定目标分组")
+        payload = {
+            "name": str(name or "").strip(),
+            "notes": str(notes or ""),
+            "platform": "openai",
+            "type": "oauth",
+            "credentials": credentials,
+            "group_ids": [target_group],
+        }
+        try:
+            data = self._request("POST", "/admin/accounts", payload=payload)
+        except Sub2Error as exc:
+            if exc.status == 403:
+                raise Sub2Error(
+                    f"{exc}（请确认受限 Key 已授予 accounts.create、accounts.credentials 权限并授权目标分组）",
+                    status=exc.status,
+                    code=exc.code,
+                ) from exc
+            raise
+        return data if isinstance(data, dict) else {}
+
     def clear_error(self, account_id: int) -> dict:
         data = self._request(
             "POST",

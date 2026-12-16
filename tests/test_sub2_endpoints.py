@@ -62,6 +62,7 @@ class FakeSub2Client:
         self.accounts = accounts
         self.updated_notes = []
         self.updated_credentials = []
+        self.created = []
         self.cleared = []
 
     def list_accounts(self, *, group_id=0, status="", search="", page_size=100):
@@ -80,6 +81,29 @@ class FakeSub2Client:
     def update_credentials(self, account_id, credentials):
         self.updated_credentials.append((account_id, credentials))
         return {"id": account_id}
+
+    def create_account(self, *, group_id, name, notes, credentials):
+        self.created.append(
+            {
+                "group_id": group_id,
+                "name": name,
+                "notes": notes,
+                "credentials": credentials,
+            }
+        )
+        new_id = 900 + len(self.created)
+        self.accounts.append(
+            {
+                "id": new_id,
+                "name": name,
+                "status": "active",
+                "schedulable": True,
+                "group_ids": [group_id],
+                "credentials": credentials,
+                "notes": notes,
+            }
+        )
+        return {"id": new_id, "status": "active"}
 
     def clear_error(self, account_id):
         self.cleared.append(account_id)
@@ -389,6 +413,105 @@ class Sub2EndpointTests(unittest.TestCase):
         self.assertEqual(finished["failed"], 1)
         self.assertIn("写回 sub2api 失败", finished["accounts"][0]["message"])
         self.assertEqual(self.fake.cleared, [])
+
+    def test_import_three_column_line_creates_account(self):
+        three_col = "sud-new+tag@icloud.com----#Pw95E7*R8kg----DNRPXDRRIQW7CNHKJSNV7J5JZSAZWX47"
+        with mock.patch(
+            "app.jobs.reauth_account",
+            return_value=fake_reauth_result("sud-new+tag@icloud.com"),
+        ) as reauth:
+            resp = self.client.post(
+                "/api/sub2/import",
+                json={"text": three_col, "group_id": 75},
+                headers=self.headers,
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            snap = resp.json()
+            self.assertEqual(snap["mode"], "sub2-import")
+            self.assertEqual(snap["total"], 1)
+            finished = self.wait_job(snap["job_id"])
+        self.assertTrue(finished["finished"])
+        self.assertEqual(finished["ok"], 1)
+        self.assertEqual(finished["failed"], 0)
+        account = finished["accounts"][0]
+        self.assertEqual(account["email"], "sud-new+tag@icloud.com")
+        self.assertEqual(account["account_id"], 901)
+        labels = [step["label"] for step in account["steps"]]
+        self.assertIn("导入 Sub2", labels)
+        self.assertTrue(all(step["status"] == "done" for step in account["steps"]))
+        reauth.assert_called_once()
+        self.assertEqual(len(self.fake.created), 1)
+        created = self.fake.created[0]
+        self.assertEqual(created["group_id"], 75)
+        self.assertEqual(created["name"], "sud-new+tag@icloud.com")
+        self.assertEqual(created["notes"], three_col)
+        self.assertEqual(created["credentials"]["access_token"], "new-access")
+        self.assertNotIn("expires_in", created["credentials"])
+        self.assertIsInstance(created["credentials"]["expires_at"], int)
+
+    def test_import_skips_existing_and_imports_only_new(self):
+        existing = note_line("a@b.com")
+        alias = note_line("a+alias@b.com")
+        new_line = note_line("fresh@b.com")
+        with mock.patch(
+            "app.jobs.reauth_account",
+            return_value=fake_reauth_result("fresh@b.com"),
+        ) as reauth:
+            resp = self.client.post(
+                "/api/sub2/import",
+                json={"text": "\n".join([existing, alias, new_line]), "group_id": 75},
+                headers=self.headers,
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            snap = resp.json()
+            self.assertEqual(snap["total"], 1)
+            self.assertEqual(len(snap["errors"]), 2)
+            finished = self.wait_job(snap["job_id"])
+        self.assertEqual(finished["ok"], 1)
+        self.assertEqual(reauth.call_count, 1)
+        self.assertEqual([c["name"] for c in self.fake.created], ["fresh@b.com"])
+
+    def test_import_without_new_accounts_rejected(self):
+        resp = self.client.post(
+            "/api/sub2/import",
+            json={"text": note_line("a@b.com"), "group_id": 75},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("没有需要导入的新账号", resp.json()["detail"])
+
+    def test_import_failure_reports_permission_hint(self):
+        new_line = note_line("fresh@b.com")
+        with mock.patch(
+            "app.jobs.reauth_account",
+            return_value=fake_reauth_result("fresh@b.com"),
+        ), mock.patch.object(
+            self.fake,
+            "create_account",
+            side_effect=site.Sub2Error("操作未授权（请确认受限 Key 已授予 accounts.create）", status=403),
+        ):
+            resp = self.client.post(
+                "/api/sub2/import",
+                json={"text": new_line, "group_id": 75},
+                headers=self.headers,
+            )
+            snap = resp.json()
+            finished = self.wait_job(snap["job_id"])
+        self.assertEqual(finished["failed"], 1)
+        self.assertIn("导入 sub2api 失败", finished["accounts"][0]["message"])
+        self.assertIn("accounts.create", finished["accounts"][0]["message"])
+
+    def test_sync_matches_plus_alias_by_base_email(self):
+        resp = self.client.post(
+            "/api/sub2/notes/sync",
+            json={"text": note_line("a+newtag@b.com"), "group_id": 75},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertEqual(data["summary"]["updated"], 1)
+        self.assertEqual(self.fake.updated_notes[0][0], 101)
+        self.assertIn("基础邮箱", data["items"][0]["message"])
 
 
 if __name__ == "__main__":
