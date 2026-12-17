@@ -1,4 +1,4 @@
-"""GPT-401 自动重连：两个选项卡（协议重登 / 卡密兑换）。"""
+"""gpttosub2api：协议重登 / 卡密兑换 / Sub2 管理。"""
 
 from __future__ import annotations
 
@@ -29,16 +29,21 @@ from .jobs import MODE_REDEEM, JobManager
 from .parsing import AccountLineError, parse_account_lines
 from .security import RateLimiter, SessionTokens
 from .sub2api import Sub2Client, Sub2Error, normalize_base_url
+from .sub2auto import AutoReloginScheduler
 from .sub2notes import (
-    RELOGIN_STATUSES,
     build_account_index,
     build_notes_text,
     describe_account,
     match_accounts,
     normalize_email,
     parse_notes_line,
+    relogin_item,
 )
-from .sub2store import Sub2ConfigStore
+from .sub2store import (
+    MAX_AUTO_INTERVAL_MINUTES,
+    MAX_IMPORT_CONCURRENCY,
+    Sub2ConfigStore,
+)
 from .upstream import UpstreamError
 from .visits import VisitTracker
 
@@ -71,7 +76,11 @@ sub2_store = Sub2ConfigStore(
     env_base_url=settings.sub2_base_url,
     env_admin_key=settings.sub2_admin_key,
     env_group_id=settings.sub2_group_id,
+    env_import_concurrency=settings.sub2_import_concurrency,
+    env_auto_relogin_enabled=settings.auto_relogin_enabled,
+    env_auto_relogin_interval_minutes=settings.auto_relogin_interval_minutes,
 )
+scheduler = AutoReloginScheduler(sub2_store, settings, manager)
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 SECURITY_HEADERS = {
@@ -98,15 +107,17 @@ async def lifespan(_app: FastAPI):
             await asyncio.sleep(600)
             manager.cleanup()
 
-    task = asyncio.create_task(sweeper())
+    sweep_task = asyncio.create_task(sweeper())
+    scheduler.start()
     try:
         yield
     finally:
-        task.cancel()
+        sweep_task.cancel()
+        await scheduler.stop()
 
 
 app = FastAPI(
-    title="GPT-401 自动重连",
+    title="gpttosub2api",
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
@@ -213,6 +224,7 @@ async def guard(request: Request, call_next):
             "/api/sub2/import",
             "/api/sub2/accounts/delete",
             "/api/sub2/export/sub2api",
+            "/api/sub2/auto/run",
         }
         limited = limited or (path == "/api/sub2/settings" and request.method == "POST")
         if limited:
@@ -251,6 +263,20 @@ class Sub2SettingsRequest(BaseModel):
     admin_key: str = Field(default="", max_length=500)
     group_id: int = 0
     clear_key: bool = False
+    import_concurrency: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_IMPORT_CONCURRENCY,
+    )
+
+
+class AutoReloginSettingsRequest(BaseModel):
+    enabled: bool = True
+    interval_minutes: int = Field(
+        default=30,
+        ge=1,
+        le=MAX_AUTO_INTERVAL_MINUTES,
+    )
 
 
 class Sub2TestRequest(BaseModel):
@@ -282,6 +308,11 @@ class Sub2ReloginRequest(BaseModel):
 class Sub2ImportRequest(BaseModel):
     text: str = Field(default="", max_length=200000)
     group_id: int = 0
+    concurrency: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_IMPORT_CONCURRENCY,
+    )
 
 
 class Sub2DeleteRequest(BaseModel):
@@ -482,11 +513,55 @@ async def sub2_settings_save(payload: Sub2SettingsRequest) -> dict:
             admin_key=payload.admin_key.strip() or None,
             group_id=max(0, int(payload.group_id or 0)),
             clear_key=bool(payload.clear_key),
+            import_concurrency=payload.import_concurrency,
         )
     except OSError as exc:
         raise HTTPException(status_code=500, detail="保存配置失败") from exc
     config = await asyncio.to_thread(sub2_store.public)
     return {"ok": True, **config}
+
+
+@app.get("/api/sub2/auto/status")
+async def sub2_auto_status() -> dict:
+    config = await asyncio.to_thread(sub2_store.public)
+    return {
+        "ok": True,
+        "enabled": config["auto_relogin_enabled"],
+        "interval_minutes": config["auto_relogin_interval_minutes"],
+        "status": scheduler.status(),
+    }
+
+
+@app.post("/api/sub2/auto/settings")
+async def sub2_auto_settings_save(payload: AutoReloginSettingsRequest) -> dict:
+    try:
+        await asyncio.to_thread(
+            sub2_store.save,
+            auto_relogin_enabled=payload.enabled,
+            auto_relogin_interval_minutes=payload.interval_minutes,
+        )
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="保存配置失败") from exc
+    scheduler.notify()
+    config = await asyncio.to_thread(sub2_store.public)
+    return {
+        "ok": True,
+        "enabled": config["auto_relogin_enabled"],
+        "interval_minutes": config["auto_relogin_interval_minutes"],
+        "status": scheduler.status(),
+    }
+
+
+@app.post("/api/sub2/auto/run")
+async def sub2_auto_run() -> dict:
+    result = await asyncio.to_thread(scheduler.run_check)
+    config = await asyncio.to_thread(sub2_store.public)
+    return {
+        "ok": True,
+        "enabled": config["auto_relogin_enabled"],
+        "interval_minutes": config["auto_relogin_interval_minutes"],
+        "status": result,
+    }
 
 
 @app.post("/api/sub2/test")
@@ -652,6 +727,16 @@ async def sub2_import(payload: Sub2ImportRequest, request: Request) -> dict:
     except Sub2Error as exc:
         raise _sub2_http_error(exc) from exc
     index = build_account_index(accounts)
+    config_concurrency = int(
+        config.get("import_concurrency")
+        or settings.sub2_import_concurrency
+        or 3
+    )
+    concurrency = (
+        int(payload.concurrency)
+        if payload.concurrency is not None
+        else config_concurrency
+    )
     items: list[dict] = []
     job_errors = list(parse_errors)
     seen: set[str] = set()
@@ -668,7 +753,14 @@ async def sub2_import(payload: Sub2ImportRequest, request: Request) -> dict:
                 f"{line.email} 已存在于分组（账号 #{account_id}），已跳过；如需更新备注请使用「同步备注」"
             )
             continue
-        items.append({"email": line.email, "line": line, "group_id": group_id})
+        items.append(
+            {
+                "email": line.email,
+                "line": line,
+                "group_id": group_id,
+                "concurrency": concurrency,
+            }
+        )
     if not items:
         detail = "没有需要导入的新账号"
         if job_errors:
@@ -715,35 +807,6 @@ async def sub2_notes_export(payload: Sub2ExportRequest) -> dict:
         "total_accounts": len(accounts),
         "without_notes": without_notes,
         "text": "\n".join(lines),
-    }
-
-
-def _sub2_relogin_item(account: dict) -> dict:
-    info = describe_account(account)
-    parsed = parse_notes_line(account.get("notes") or "")
-    account_id = int(account.get("id") or 0)
-    status = str(account.get("status") or "")
-    email = info["email"] or f"account-{account_id}"
-    error = ""
-    line = None
-    if status not in RELOGIN_STATUSES:
-        error = f"账号状态为 {status or '未知'}，不自动重登"
-    elif info["notes_state"] == "email_mismatch":
-        error = "备注邮箱与账号邮箱不一致，已跳过"
-    elif info["notes_state"] == "empty":
-        error = "缺少账号备注，请先同步备注"
-    elif parsed is None:
-        error = "备注中没有可解析的账号行，请先同步备注"
-    elif not info["email"]:
-        error = "账号缺少邮箱，无法匹配"
-    else:
-        line = parsed
-    return {
-        "email": email,
-        "account_id": account_id,
-        "account_status": status,
-        "line": line,
-        "error": error,
     }
 
 
@@ -820,7 +883,7 @@ async def sub2_export_sub2api(
         job_errors = []
     items: list[dict] = []
     for account in selected:
-        item = _sub2_relogin_item(account)
+        item = relogin_item(account)
         if item["line"] is None:
             job_errors.append(f"{item['email']}：{item['error']}")
             continue
@@ -882,7 +945,7 @@ async def sub2_relogin(payload: Sub2ReloginRequest, request: Request) -> dict:
         )
     items: list[dict] = []
     for account in selected:
-        items.append(_sub2_relogin_item(account))
+        items.append(relogin_item(account))
     job = manager.create_sub2_job(
         items,
         client=client,

@@ -268,10 +268,15 @@ class Sub2Client:
         name: str,
         notes: str,
         credentials: dict,
+        concurrency: int = 3,
     ) -> dict:
         target_group = int(group_id or 0)
         if target_group <= 0:
             raise Sub2Error("创建账号必须指定目标分组")
+        try:
+            concurrency_value = max(1, min(200, int(concurrency or 3)))
+        except (TypeError, ValueError):
+            concurrency_value = 3
         payload = {
             "name": str(name or "").strip(),
             "notes": str(notes or ""),
@@ -279,6 +284,7 @@ class Sub2Client:
             "type": "oauth",
             "credentials": credentials,
             "group_ids": [target_group],
+            "concurrency": concurrency_value,
         }
         try:
             data = self._request("POST", "/admin/accounts", payload=payload)

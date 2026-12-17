@@ -213,8 +213,20 @@ class ClientTests(unittest.TestCase):
                 "type": "oauth",
                 "credentials": {"access_token": "a", "refresh_token": "r"},
                 "group_ids": [75],
+                "concurrency": 3,
             },
         )
+        client2 = make_client(
+            [FakeResponse(payload={"code": 0, "data": {"id": 9002, "status": "active"}})]
+        )
+        client2.create_account(
+            group_id=75,
+            name="x@b.com",
+            notes="",
+            credentials={"access_token": "a"},
+            concurrency=6,
+        )
+        self.assertEqual(client2.session.calls[0]["json"]["concurrency"], 6)
         with self.assertRaises(Sub2Error) as ctx:
             client.create_account(
                 group_id=75,
@@ -296,6 +308,35 @@ class StoreTests(unittest.TestCase):
             store.save(clear_key=True)
             self.assertEqual(store.get()["admin_key"], "")
             self.assertFalse(store.public()["key_configured"])
+
+    def test_import_concurrency_and_auto_relogin_defaults_and_save(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sub2_config.json"
+            store = Sub2ConfigStore(path)
+            config = store.get()
+            self.assertEqual(config["import_concurrency"], 3)
+            self.assertTrue(config["auto_relogin_enabled"])
+            self.assertEqual(config["auto_relogin_interval_minutes"], 30)
+
+            store.save(import_concurrency=5)
+            self.assertEqual(store.get()["import_concurrency"], 5)
+            store.save(auto_relogin_enabled=False, auto_relogin_interval_minutes=15)
+            config = store.get()
+            self.assertFalse(config["auto_relogin_enabled"])
+            self.assertEqual(config["auto_relogin_interval_minutes"], 15)
+            self.assertEqual(config["import_concurrency"], 5)
+
+            public = store.public()
+            self.assertEqual(public["import_concurrency"], 5)
+            self.assertFalse(public["auto_relogin_enabled"])
+            self.assertEqual(public["auto_relogin_interval_minutes"], 15)
+
+            # 不传参数时保持已保存值
+            store.save(base_url="https://code.aicodeme.xyz")
+            config = store.get()
+            self.assertEqual(config["import_concurrency"], 5)
+            self.assertFalse(config["auto_relogin_enabled"])
+            self.assertEqual(config["base_url"], "https://code.aicodeme.xyz")
 
     def test_mask_key(self):
         self.assertEqual(mask_key(""), "")

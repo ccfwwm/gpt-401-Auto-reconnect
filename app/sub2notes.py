@@ -179,3 +179,32 @@ def describe_account(account: dict) -> dict:
         "notes_preview": mask_line(parsed) if parsed else "",
         "can_relogin": can_relogin,
     }
+
+
+def relogin_item(account: dict) -> dict:
+    info = describe_account(account)
+    parsed = parse_notes_line(account.get("notes") or "")
+    account_id = int(account.get("id") or 0)
+    status = str(account.get("status") or "")
+    email = info["email"] or f"account-{account_id}"
+    error = ""
+    line = None
+    if status not in RELOGIN_STATUSES:
+        error = f"账号状态为 {status or '未知'}，不自动重登"
+    elif info["notes_state"] == "email_mismatch":
+        error = "备注邮箱与账号邮箱不一致，已跳过"
+    elif info["notes_state"] == "empty":
+        error = "缺少账号备注，请先同步备注"
+    elif parsed is None:
+        error = "备注中没有可解析的账号行，请先同步备注"
+    elif not info["email"]:
+        error = "账号缺少邮箱，无法匹配"
+    else:
+        line = parsed
+    return {
+        "email": email,
+        "account_id": account_id,
+        "account_status": status,
+        "line": line,
+        "error": error,
+    }

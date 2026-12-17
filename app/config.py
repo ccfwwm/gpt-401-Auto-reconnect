@@ -22,6 +22,15 @@ def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
     return max(minimum, value)
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = _env(name).lower()
+    if raw in {"1", "true", "yes", "y", "on"}:
+        return True
+    if raw in {"0", "false", "no", "n", "off"}:
+        return False
+    return default
+
+
 @dataclass
 class Settings:
     data_dir: Path
@@ -34,7 +43,7 @@ class Settings:
     job_ttl_seconds: int = 3600 * 6
     result_ttl_seconds: int = 3600 * 6
     session_cache_ttl_seconds: int = 3600 * 6
-    site_name: str = "GPT-401 自动重连"
+    site_name: str = "gpttosub2api"
     mail_proxy: str = ""
     admin_username: str = "admin"
     admin_password: str = ""
@@ -46,7 +55,10 @@ class Settings:
     sub2_base_url: str = ""
     sub2_admin_key: str = ""
     sub2_group_id: int = 0
+    sub2_import_concurrency: int = 3
     sub2_timeout_seconds: int = 30
+    auto_relogin_enabled: bool = True
+    auto_relogin_interval_minutes: int = 30
     upstream_key: str = ""
     upstream_timeout_seconds: int = 90
     max_jobs_per_ip: int = 3
@@ -113,8 +125,7 @@ def load_settings() -> Settings:
             21600,
             minimum=300,
         ),
-        site_name=_env("REAUTH_SITE_NAME", "GPT-401 自动重连")
-        or "GPT-401 自动重连",
+        site_name=_env("REAUTH_SITE_NAME", "gpttosub2api") or "gpttosub2api",
         site_notice=_env("REAUTH_SITE_NOTICE"),
         mail_proxy=_env("REAUTH_MAIL_PROXY"),
         admin_username=_env("REAUTH_ADMIN_USERNAME", "admin") or "admin",
@@ -132,7 +143,18 @@ def load_settings() -> Settings:
         sub2_base_url=_env("REAUTH_SUB2_BASE_URL").rstrip("/"),
         sub2_admin_key=_env("REAUTH_SUB2_ADMIN_KEY"),
         sub2_group_id=_env_int("REAUTH_SUB2_GROUP_ID", 0),
+        sub2_import_concurrency=_env_int(
+            "REAUTH_SUB2_IMPORT_CONCURRENCY",
+            3,
+            minimum=1,
+        ),
         sub2_timeout_seconds=_env_int("REAUTH_SUB2_TIMEOUT_SECONDS", 30, minimum=5),
+        auto_relogin_enabled=_env_bool("REAUTH_AUTO_RELOGIN_ENABLED", True),
+        auto_relogin_interval_minutes=_env_int(
+            "REAUTH_AUTO_RELOGIN_INTERVAL_MINUTES",
+            30,
+            minimum=1,
+        ),
         # GitHub star 入口：先预留位置，填了 REAUTH_GITHUB_URL 才会显示
         github_url=_env("REAUTH_GITHUB_URL"),
         # 卡密兑换的数据来源：主站（自动接码站）已生成的成品文件

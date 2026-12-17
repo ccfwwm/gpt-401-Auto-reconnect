@@ -212,6 +212,13 @@ class JobManager:
                 if job.owner_ip == owner_ip and not job.finished_at
             )
 
+    def has_active_jobs(self, modes: set[str] | None = None) -> bool:
+        with self.lock:
+            return any(
+                not job.finished_at and (modes is None or job.mode in modes)
+                for job in self.jobs.values()
+            )
+
     def create_job(
         self,
         accounts: list[AccountLine],
@@ -691,6 +698,7 @@ class JobManager:
                     name=line.email,
                     notes=line.canonical,
                     credentials=credentials,
+                    concurrency=int(item.get("concurrency") or 3),
                 )
             except Sub2Error as exc:
                 fail(state, f"重登成功但导入 sub2api 失败：{exc}")

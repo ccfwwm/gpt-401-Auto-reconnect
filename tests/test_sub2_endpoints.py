@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app import main as site
 from app.admin_auth import AdminStore
+from app.sub2auto import AutoReloginScheduler
 from app.sub2store import Sub2ConfigStore
 
 SECRET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
@@ -96,13 +97,14 @@ class FakeSub2Client:
         self.updated_credentials.append((account_id, credentials))
         return {"id": account_id}
 
-    def create_account(self, *, group_id, name, notes, credentials):
+    def create_account(self, *, group_id, name, notes, credentials, concurrency=3):
         self.created.append(
             {
                 "group_id": group_id,
                 "name": name,
                 "notes": notes,
                 "credentials": credentials,
+                "concurrency": concurrency,
             }
         )
         new_id = 900 + len(self.created)
@@ -144,6 +146,7 @@ class Sub2EndpointTests(unittest.TestCase):
         site.login_limiter.hits.clear()
         self.tmp = tempfile.TemporaryDirectory()
         self.orig_store = site.sub2_store
+        self.orig_scheduler = site.scheduler
         self.orig_admin_store = site.admin_store
         self.orig_interval = site.manager.settings.auth_min_interval_seconds
         site.manager.settings.auth_min_interval_seconds = 0
@@ -161,8 +164,7 @@ class Sub2EndpointTests(unittest.TestCase):
             group_id=75,
         )
         self.fake = FakeSub2Client(
-            [
-                {
+            [                {
                     "id": 101,
                     "name": "a@b.com",
                     "status": "active",
@@ -204,19 +206,30 @@ class Sub2EndpointTests(unittest.TestCase):
                 },
             ]
         )
-        self.patcher = mock.patch.object(
-            site,
-            "_sub2_client",
-            return_value=(
+        def fake_sub2_client():
+            config = site.sub2_store.get()
+            return (
                 self.fake,
                 {
                     "base_url": "https://sub2.example.com",
                     "admin_key": "adm_sc_test_secret_key_123456",
                     "group_id": 75,
+                    "import_concurrency": config.get("import_concurrency", 3),
                 },
-            ),
+            )
+
+        self.patcher = mock.patch.object(
+            site,
+            "_sub2_client",
+            side_effect=fake_sub2_client,
         )
         self.patcher.start()
+        site.scheduler = AutoReloginScheduler(
+            site.sub2_store,
+            site.manager.settings,
+            site.manager,
+            client_factory=lambda cfg: self.fake,
+        )
         self.client = TestClient(site.app)
         login = self.client.post(
             "/api/auth/login",
@@ -229,6 +242,7 @@ class Sub2EndpointTests(unittest.TestCase):
     def tearDown(self):
         self.patcher.stop()
         site.sub2_store = self.orig_store
+        site.scheduler = self.orig_scheduler
         site.admin_store = self.orig_admin_store
         site.manager.settings.auth_min_interval_seconds = self.orig_interval
         self.tmp.cleanup()
@@ -279,6 +293,64 @@ class Sub2EndpointTests(unittest.TestCase):
             headers=self.headers,
         )
         self.assertEqual(resp.status_code, 422)
+
+    def test_settings_import_concurrency_save_and_validation(self):
+        resp = self.client.post(
+            "/api/sub2/settings",
+            json={
+                "base_url": "https://sub2.example.com",
+                "admin_key": "",
+                "group_id": 75,
+                "import_concurrency": 5,
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()["import_concurrency"], 5)
+        self.assertEqual(site.sub2_store.get()["import_concurrency"], 5)
+
+        resp = self.client.post(
+            "/api/sub2/settings",
+            json={
+                "base_url": "https://sub2.example.com",
+                "group_id": 75,
+                "import_concurrency": 0,
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 422)
+        self.assertEqual(site.sub2_store.get()["import_concurrency"], 5)
+
+    def test_import_uses_configured_concurrency_and_request_override(self):
+        with mock.patch(
+            "app.jobs.reauth_account",
+            return_value=fake_reauth_result("fresh1@b.com"),
+        ):
+            site.sub2_store.save(import_concurrency=6)
+            resp = self.client.post(
+                "/api/sub2/import",
+                json={"text": note_line("fresh1@b.com"), "group_id": 75},
+                headers=self.headers,
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            self.wait_job(resp.json()["job_id"])
+            self.assertEqual(self.fake.created[-1]["concurrency"], 6)
+        with mock.patch(
+            "app.jobs.reauth_account",
+            return_value=fake_reauth_result("fresh2@b.com"),
+        ):
+            resp = self.client.post(
+                "/api/sub2/import",
+                json={
+                    "text": note_line("fresh2@b.com"),
+                    "group_id": 75,
+                    "concurrency": 2,
+                },
+                headers=self.headers,
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            self.wait_job(resp.json()["job_id"])
+            self.assertEqual(self.fake.created[-1]["concurrency"], 2)
 
     def test_accounts_summary_and_masking(self):
         resp = self.client.post(
@@ -459,6 +531,7 @@ class Sub2EndpointTests(unittest.TestCase):
         self.assertEqual(created["group_id"], 75)
         self.assertEqual(created["name"], "sud-new+tag@icloud.com")
         self.assertEqual(created["notes"], three_col)
+        self.assertEqual(created["concurrency"], 3)
         self.assertEqual(created["credentials"]["access_token"], "new-access")
         self.assertNotIn("expires_in", created["credentials"])
         self.assertIsInstance(created["credentials"]["expires_at"], int)
@@ -651,6 +724,55 @@ class Sub2EndpointTests(unittest.TestCase):
         )
         self.assertEqual(resp.status_code, 422)
         self.assertIn("没有可重登导出的账号", resp.json()["detail"])
+
+    def test_auto_relogin_status_and_settings(self):
+        resp = self.client.get("/api/sub2/auto/status", headers=self.headers)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertTrue(data["enabled"])
+        self.assertEqual(data["interval_minutes"], 30)
+        self.assertIn("last_check_at", data["status"])
+
+        resp = self.client.post(
+            "/api/sub2/auto/settings",
+            json={"enabled": False, "interval_minutes": 15},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertFalse(data["enabled"])
+        self.assertEqual(data["interval_minutes"], 15)
+        config = site.sub2_store.get()
+        self.assertFalse(config["auto_relogin_enabled"])
+        self.assertEqual(config["auto_relogin_interval_minutes"], 15)
+
+        resp = self.client.post(
+            "/api/sub2/auto/settings",
+            json={"enabled": True, "interval_minutes": 0},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 422)
+        self.assertEqual(site.sub2_store.get()["auto_relogin_interval_minutes"], 15)
+
+    def test_auto_relogin_run_submits_error_accounts(self):
+        def fake_reauth(line, settings, on_step=None):
+            return fake_reauth_result(line.email)
+
+        with mock.patch("app.jobs.reauth_account", side_effect=fake_reauth) as reauth:
+            resp = self.client.post("/api/sub2/auto/run", json={}, headers=self.headers)
+            self.assertEqual(resp.status_code, 200, resp.text)
+            data = resp.json()
+            status = data["status"]
+            self.assertIn("1 个错误账号", status["last_check_text"])
+            job_id = status["last_job_id"]
+            self.assertTrue(job_id)
+            self.assertEqual(status["last_job_total"], 1)
+            finished = self.wait_job(job_id)
+        self.assertEqual(finished["mode"], "sub2")
+        self.assertEqual(finished["ok"], 1)
+        self.assertEqual(reauth.call_count, 1)
+        self.assertEqual(self.fake.updated_credentials[0][0], 103)
+        self.assertEqual(self.fake.cleared, [103])
 
 
 if __name__ == "__main__":
