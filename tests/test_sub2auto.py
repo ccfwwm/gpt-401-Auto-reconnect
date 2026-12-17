@@ -177,6 +177,70 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(manager.created, [])
         self.assertEqual(status["last_job_id"], "")
 
+    def test_multi_group_checks_and_per_group_status(self):
+        self.store.save(
+            base_url="https://sub2.example.com",
+            admin_key="adm_sc_x",
+            groups=[
+                {
+                    "group_id": 75,
+                    "name": "高智分组",
+                    "import_concurrency": 5,
+                    "auto_relogin_enabled": True,
+                    "auto_relogin_interval_minutes": 45,
+                },
+                {
+                    "group_id": 76,
+                    "name": "备用分组",
+                    "import_concurrency": 2,
+                    "auto_relogin_enabled": False,
+                    "auto_relogin_interval_minutes": 15,
+                },
+            ],
+        )
+        by_group = {
+            75: [account(1, "err75@b.com", notes=f"err75@b.com----pw----{SECRET}")],
+            76: [account(2, "err76@b.com", notes=f"err76@b.com----pw----{SECRET}")],
+        }
+        calls = []
+
+        class GroupClient:
+            def list_accounts(self, *, group_id=0, status="", search="", page_size=100):
+                calls.append(group_id)
+                return list(by_group.get(group_id, []))
+
+        manager = FakeManager()
+        scheduler = AutoReloginScheduler(
+            self.store,
+            SETTINGS,
+            manager,
+            client_factory=lambda cfg: GroupClient(),
+        )
+        status = scheduler.run_check()
+        self.assertEqual(calls, [75, 76])
+        self.assertTrue(status["last_check_ok"])
+        self.assertIn("2 个错误账号", status["last_check_text"])
+        self.assertEqual(len(manager.created), 1)
+        self.assertEqual(
+            [item["email"] for item in manager.created[0]["items"]],
+            ["err75@b.com", "err76@b.com"],
+        )
+        groups = {item["group_id"]: item for item in status["groups"]}
+        self.assertEqual(groups[75]["interval_minutes"], 45)
+        self.assertTrue(groups[75]["enabled"])
+        self.assertIn("1 个错误账号", groups[75]["last_check_text"])
+        self.assertEqual(groups[75]["last_job_total"], 1)
+        self.assertEqual(groups[76]["interval_minutes"], 15)
+        self.assertFalse(groups[76]["enabled"])
+        self.assertEqual(groups[76]["last_job_total"], 1)
+
+        # 只检查指定分组
+        calls.clear()
+        manager.created.clear()
+        scheduler.run_check(due_ids=[75])
+        self.assertEqual(calls, [75])
+        self.assertEqual(len(manager.created), 1)
+
     def test_sub2_error_reported(self):
         self.store.save(base_url="https://sub2.example.com", admin_key="adm_sc_x")
         scheduler = AutoReloginScheduler(
@@ -226,6 +290,72 @@ class SchedulerLoopTests(unittest.IsolatedAsyncioTestCase):
             scheduler.notify()
             await asyncio.sleep(0.05)
             self.assertEqual(scheduler.status()["next_run_at"], 0.0)
+        finally:
+            await scheduler.stop()
+
+    async def test_multi_group_schedules_use_per_group_interval(self):
+        self.store.save(
+            base_url="https://sub2.example.com",
+            admin_key="adm_sc_x",
+            groups=[
+                {
+                    "group_id": 75,
+                    "name": "高智分组",
+                    "import_concurrency": 5,
+                    "auto_relogin_enabled": True,
+                    "auto_relogin_interval_minutes": 30,
+                },
+                {
+                    "group_id": 76,
+                    "name": "备用分组",
+                    "import_concurrency": 2,
+                    "auto_relogin_enabled": False,
+                    "auto_relogin_interval_minutes": 10,
+                },
+            ],
+        )
+        scheduler = AutoReloginScheduler(
+            self.store,
+            SETTINGS,
+            FakeManager(),
+            client_factory=lambda cfg: FakeClient([]),
+        )
+        scheduler.start()
+        try:
+            await asyncio.sleep(0.05)
+            status = scheduler.status()
+            groups = {item["group_id"]: item for item in status["groups"]}
+            self.assertGreater(groups[75]["next_run_at"], time.time() + 1700)
+            self.assertEqual(groups[76]["next_run_at"], 0.0)
+
+            self.store.save(
+                groups=[
+                    {
+                        "group_id": 75,
+                        "name": "高智分组",
+                        "import_concurrency": 5,
+                        "auto_relogin_enabled": False,
+                        "auto_relogin_interval_minutes": 30,
+                    },
+                    {
+                        "group_id": 76,
+                        "name": "备用分组",
+                        "import_concurrency": 2,
+                        "auto_relogin_enabled": True,
+                        "auto_relogin_interval_minutes": 10,
+                    },
+                ]
+            )
+            scheduler.notify()
+            await asyncio.sleep(0.05)
+            status = scheduler.status()
+            groups = {item["group_id"]: item for item in status["groups"]}
+            self.assertEqual(groups[75]["next_run_at"], 0.0)
+            self.assertGreater(groups[76]["next_run_at"], time.time() + 550)
+            self.assertLess(groups[76]["next_run_at"], time.time() + 650)
+            self.assertAlmostEqual(
+                status["next_run_at"], groups[76]["next_run_at"], places=3
+            )
         finally:
             await scheduler.stop()
 

@@ -258,6 +258,22 @@ class VisitRequest(BaseModel):
     visitor_id: str = Field(default="", max_length=128)
 
 
+class Sub2GroupConfigRequest(BaseModel):
+    group_id: int = Field(ge=1)
+    name: str = Field(default="", max_length=120)
+    import_concurrency: int = Field(
+        default=3,
+        ge=1,
+        le=MAX_IMPORT_CONCURRENCY,
+    )
+    auto_relogin_enabled: bool = True
+    auto_relogin_interval_minutes: int = Field(
+        default=30,
+        ge=1,
+        le=MAX_AUTO_INTERVAL_MINUTES,
+    )
+
+
 class Sub2SettingsRequest(BaseModel):
     base_url: str = Field(default="", max_length=500)
     admin_key: str = Field(default="", max_length=500)
@@ -268,6 +284,7 @@ class Sub2SettingsRequest(BaseModel):
         ge=1,
         le=MAX_IMPORT_CONCURRENCY,
     )
+    groups: list[Sub2GroupConfigRequest] | None = None
 
 
 class AutoReloginSettingsRequest(BaseModel):
@@ -279,8 +296,14 @@ class AutoReloginSettingsRequest(BaseModel):
     )
 
 
+class AutoReloginRunRequest(BaseModel):
+    group_id: int = 0
+
+
 class Sub2TestRequest(BaseModel):
     group_id: int = 0
+    base_url: str = Field(default="", max_length=500)
+    admin_key: str = Field(default="", max_length=500)
 
 
 class Sub2AccountsRequest(BaseModel):
@@ -486,6 +509,41 @@ def _sub2_group_id(requested: int, config: dict) -> int:
     return int(config.get("group_id") or 0)
 
 
+def _sub2_group_config(config: dict, group_id: int) -> dict:
+    wanted = int(group_id or 0)
+    for group in config.get("groups") or []:
+        if int(group.get("group_id") or 0) == wanted:
+            return dict(group)
+    return {
+        "group_id": wanted,
+        "name": "",
+        "import_concurrency": int(config.get("import_concurrency") or 3),
+        "auto_relogin_enabled": bool(
+            config.get("auto_relogin_enabled", True)
+        ),
+        "auto_relogin_interval_minutes": int(
+            config.get("auto_relogin_interval_minutes") or 30
+        ),
+    }
+
+
+def _sub2_auto_flags(config: dict) -> tuple[bool, int]:
+    groups = config.get("groups") or []
+    if groups:
+        enabled = any(
+            bool(group.get("auto_relogin_enabled", True))
+            for group in groups
+        )
+        interval = int(
+            groups[0].get("auto_relogin_interval_minutes") or 30
+        )
+        return enabled, interval
+    return (
+        bool(config.get("auto_relogin_enabled", True)),
+        int(config.get("auto_relogin_interval_minutes") or 30),
+    )
+
+
 def _sub2_http_error(exc: Sub2Error) -> HTTPException:
     status = 502 if (not exc.status or exc.status >= 500) else 400
     return HTTPException(status_code=status, detail=str(exc))
@@ -506,17 +564,45 @@ async def sub2_settings_save(payload: Sub2SettingsRequest) -> dict:
         except Sub2Error as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         base_url = base_url.rstrip("/")
+    groups_payload = None
+    if payload.groups is not None:
+        groups_payload = []
+        seen: set[int] = set()
+        for item in payload.groups:
+            if item.group_id in seen:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"分组 #{item.group_id} 重复配置",
+                )
+            seen.add(item.group_id)
+            groups_payload.append(
+                {
+                    "group_id": int(item.group_id),
+                    "name": item.name.strip(),
+                    "import_concurrency": int(item.import_concurrency),
+                    "auto_relogin_enabled": bool(item.auto_relogin_enabled),
+                    "auto_relogin_interval_minutes": int(
+                        item.auto_relogin_interval_minutes
+                    ),
+                }
+            )
     try:
         await asyncio.to_thread(
             sub2_store.save,
             base_url=base_url or None,
             admin_key=payload.admin_key.strip() or None,
-            group_id=max(0, int(payload.group_id or 0)),
+            group_id=None if groups_payload is not None else (
+                max(0, int(payload.group_id or 0))
+                if "group_id" in payload.model_fields_set
+                else None
+            ),
+            groups=groups_payload,
             clear_key=bool(payload.clear_key),
             import_concurrency=payload.import_concurrency,
         )
     except OSError as exc:
         raise HTTPException(status_code=500, detail="保存配置失败") from exc
+    scheduler.notify()
     config = await asyncio.to_thread(sub2_store.public)
     return {"ok": True, **config}
 
@@ -524,10 +610,11 @@ async def sub2_settings_save(payload: Sub2SettingsRequest) -> dict:
 @app.get("/api/sub2/auto/status")
 async def sub2_auto_status() -> dict:
     config = await asyncio.to_thread(sub2_store.public)
+    enabled, interval = _sub2_auto_flags(config)
     return {
         "ok": True,
-        "enabled": config["auto_relogin_enabled"],
-        "interval_minutes": config["auto_relogin_interval_minutes"],
+        "enabled": enabled,
+        "interval_minutes": interval,
         "status": scheduler.status(),
     }
 
@@ -544,30 +631,60 @@ async def sub2_auto_settings_save(payload: AutoReloginSettingsRequest) -> dict:
         raise HTTPException(status_code=500, detail="保存配置失败") from exc
     scheduler.notify()
     config = await asyncio.to_thread(sub2_store.public)
+    enabled, interval = _sub2_auto_flags(config)
     return {
         "ok": True,
-        "enabled": config["auto_relogin_enabled"],
-        "interval_minutes": config["auto_relogin_interval_minutes"],
+        "enabled": enabled,
+        "interval_minutes": interval,
         "status": scheduler.status(),
     }
 
 
 @app.post("/api/sub2/auto/run")
-async def sub2_auto_run() -> dict:
-    result = await asyncio.to_thread(scheduler.run_check)
+async def sub2_auto_run(
+    payload: AutoReloginRunRequest | None = None,
+) -> dict:
+    group_id = int(payload.group_id or 0) if payload is not None else 0
+    result = await asyncio.to_thread(
+        scheduler.run_check,
+        group_id or None,
+    )
     config = await asyncio.to_thread(sub2_store.public)
+    enabled, interval = _sub2_auto_flags(config)
     return {
         "ok": True,
-        "enabled": config["auto_relogin_enabled"],
-        "interval_minutes": config["auto_relogin_interval_minutes"],
+        "enabled": enabled,
+        "interval_minutes": interval,
         "status": result,
     }
 
 
 @app.post("/api/sub2/test")
 async def sub2_test(payload: Sub2TestRequest) -> dict:
-    client, config = _sub2_client()
-    group_id = _sub2_group_id(payload.group_id, config)
+    config = sub2_store.get()
+    base_url = payload.base_url.strip() or config["base_url"]
+    admin_key = payload.admin_key.strip() or config["admin_key"]
+    if not base_url or not admin_key:
+        raise HTTPException(
+            status_code=400,
+            detail="请先填写 sub2api 地址和管理 Key",
+        )
+    if payload.base_url.strip():
+        try:
+            normalize_base_url(base_url)
+        except Sub2Error as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        client = Sub2Client(
+            base_url,
+            admin_key,
+            timeout=settings.sub2_timeout_seconds,
+        )
+    except Sub2Error as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    group_id = int(payload.group_id or 0)
+    if group_id <= 0:
+        group_id = int(config.get("group_id") or 0)
     try:
         result = await asyncio.to_thread(client.test_connection, group_id)
     except Sub2Error as exc:
@@ -727,8 +844,10 @@ async def sub2_import(payload: Sub2ImportRequest, request: Request) -> dict:
     except Sub2Error as exc:
         raise _sub2_http_error(exc) from exc
     index = build_account_index(accounts)
+    group_config = _sub2_group_config(config, group_id)
     config_concurrency = int(
-        config.get("import_concurrency")
+        group_config.get("import_concurrency")
+        or config.get("import_concurrency")
         or settings.sub2_import_concurrency
         or 3
     )

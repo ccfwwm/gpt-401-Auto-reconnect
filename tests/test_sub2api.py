@@ -338,6 +338,91 @@ class StoreTests(unittest.TestCase):
             self.assertFalse(config["auto_relogin_enabled"])
             self.assertEqual(config["base_url"], "https://code.aicodeme.xyz")
 
+    def test_groups_save_migration_and_clear_key_preserves_groups(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sub2_config.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "base_url": "https://code.aicodeme.xyz",
+                        "admin_key": "adm_sc_legacy_secret_key_123456",
+                        "group_id": 75,
+                        "import_concurrency": 4,
+                        "auto_relogin_enabled": False,
+                        "auto_relogin_interval_minutes": 20,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            store = Sub2ConfigStore(path)
+            config = store.get()
+            self.assertEqual(len(config["groups"]), 1)
+            self.assertEqual(config["groups"][0]["group_id"], 75)
+            self.assertEqual(config["groups"][0]["import_concurrency"], 4)
+            self.assertFalse(config["groups"][0]["auto_relogin_enabled"])
+            self.assertEqual(
+                config["groups"][0]["auto_relogin_interval_minutes"], 20
+            )
+
+            store.save(
+                groups=[
+                    {
+                        "group_id": 75,
+                        "name": "高智分组",
+                        "import_concurrency": 5,
+                        "auto_relogin_enabled": True,
+                        "auto_relogin_interval_minutes": 45,
+                    },
+                    {
+                        "group_id": 76,
+                        "name": "备用分组",
+                        "import_concurrency": 2,
+                        "auto_relogin_enabled": False,
+                        "auto_relogin_interval_minutes": 15,
+                    },
+                ]
+            )
+            config = store.get()
+            self.assertEqual(
+                [group["group_id"] for group in config["groups"]], [75, 76]
+            )
+            self.assertEqual(config["group_id"], 75)
+            self.assertEqual(config["import_concurrency"], 5)
+            self.assertTrue(config["auto_relogin_enabled"])
+            self.assertEqual(config["auto_relogin_interval_minutes"], 45)
+            self.assertEqual(config["groups"][1]["name"], "备用分组")
+            self.assertEqual(config["groups"][1]["import_concurrency"], 2)
+            self.assertFalse(config["groups"][1]["auto_relogin_enabled"])
+
+            # 旧版全局并发参数只更新当前主分组
+            store.save(import_concurrency=7)
+            config = store.get()
+            self.assertEqual(config["groups"][0]["import_concurrency"], 7)
+            self.assertEqual(config["groups"][1]["import_concurrency"], 2)
+
+            # 旧版自动重登参数同步到全部分组
+            store.save(
+                auto_relogin_enabled=True,
+                auto_relogin_interval_minutes=60,
+            )
+            config = store.get()
+            self.assertTrue(
+                all(group["auto_relogin_enabled"] for group in config["groups"])
+            )
+            self.assertTrue(
+                all(
+                    group["auto_relogin_interval_minutes"] == 60
+                    for group in config["groups"]
+                )
+            )
+
+            store.save(clear_key=True)
+            public = store.public()
+            self.assertFalse(public["key_configured"])
+            self.assertEqual(
+                [group["group_id"] for group in public["groups"]], [75, 76]
+            )
+
     def test_mask_key(self):
         self.assertEqual(mask_key(""), "")
         masked = mask_key("adm_sc_abcdefghijklmnopqrstuvwxyz")

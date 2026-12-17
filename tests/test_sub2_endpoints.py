@@ -211,10 +211,9 @@ class Sub2EndpointTests(unittest.TestCase):
             return (
                 self.fake,
                 {
+                    **config,
                     "base_url": "https://sub2.example.com",
                     "admin_key": "adm_sc_test_secret_key_123456",
-                    "group_id": 75,
-                    "import_concurrency": config.get("import_concurrency", 3),
                 },
             )
 
@@ -320,6 +319,78 @@ class Sub2EndpointTests(unittest.TestCase):
         )
         self.assertEqual(resp.status_code, 422)
         self.assertEqual(site.sub2_store.get()["import_concurrency"], 5)
+
+    def test_settings_groups_save_and_per_group_import_concurrency(self):
+        resp = self.client.post(
+            "/api/sub2/settings",
+            json={
+                "base_url": "https://sub2.example.com",
+                "admin_key": "",
+                "groups": [
+                    {
+                        "group_id": 75,
+                        "name": "高智分组",
+                        "import_concurrency": 5,
+                        "auto_relogin_enabled": True,
+                        "auto_relogin_interval_minutes": 45,
+                    },
+                    {
+                        "group_id": 76,
+                        "name": "备用分组",
+                        "import_concurrency": 2,
+                        "auto_relogin_enabled": False,
+                        "auto_relogin_interval_minutes": 15,
+                    },
+                ],
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        body = resp.json()
+        self.assertEqual([g["group_id"] for g in body["groups"]], [75, 76])
+        self.assertEqual(body["groups"][0]["import_concurrency"], 5)
+        self.assertEqual(body["groups"][1]["import_concurrency"], 2)
+        config = site.sub2_store.get()
+        self.assertEqual(config["groups"][1]["name"], "备用分组")
+        self.assertFalse(config["groups"][1]["auto_relogin_enabled"])
+
+        new_line = note_line("fresh76@b.com")
+        with mock.patch("app.jobs.reauth_account", side_effect=lambda line, settings, on_step=None: fake_reauth_result(line.email)):
+            resp = self.client.post(
+                "/api/sub2/import",
+                json={"text": new_line, "group_id": 76},
+                headers=self.headers,
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            finished = self.wait_job(resp.json()["job_id"])
+        self.assertEqual(finished["ok"], 1)
+        self.assertEqual(self.fake.created[-1]["group_id"], 76)
+        self.assertEqual(self.fake.created[-1]["concurrency"], 2)
+
+        # 重复分组拒绝保存
+        resp = self.client.post(
+            "/api/sub2/settings",
+            json={
+                "base_url": "https://sub2.example.com",
+                "groups": [
+                    {"group_id": 75, "name": "A"},
+                    {"group_id": 75, "name": "B"},
+                ],
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 422)
+
+        # 清除 Key 不应丢失分组配置
+        resp = self.client.post(
+            "/api/sub2/settings",
+            json={"base_url": "https://sub2.example.com", "clear_key": True},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertFalse(data["key_configured"])
+        self.assertEqual([g["group_id"] for g in data["groups"]], [75, 76])
 
     def test_import_uses_configured_concurrency_and_request_override(self):
         with mock.patch(

@@ -28,7 +28,7 @@
   .bg-orbs span:nth-child(1){width:520px;height:520px;left:-160px;top:-200px;background:#1d4ed8}
   .bg-orbs span:nth-child(2){width:460px;height:460px;right:-140px;top:-120px;background:#7c3aed;opacity:.24}
   .bg-orbs span:nth-child(3){width:520px;height:520px;left:38%;bottom:-360px;background:#0d9488;opacity:.18}
-  .app{position:relative;z-index:1;max-width:1320px;margin:0 auto;padding:26px 22px 84px}
+  .app{position:relative;z-index:1;width:100%;max-width:1800px;margin:0 auto;padding:24px clamp(18px,2.4vw,40px) 84px}
   .hidden{display:none !important}
 
   /* 顶栏 */
@@ -241,6 +241,7 @@
   .card-head h3{margin:0;font-size:14.5px;font-weight:650}
   .card-head .hint{color:var(--faint);font-size:12px}
   .settings-grid{display:grid;grid-template-columns:1.5fr 1.7fr 1fr .7fr;gap:12px}
+  .modal-settings-grid{grid-template-columns:1.2fr 1.4fr}
   .field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted);font-weight:550}
   .settings-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
   .auto-grid{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end}
@@ -255,8 +256,89 @@
   .auto-actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
   .auto-actions .btn{height:40px;padding:0 16px;font-size:13px}
   .auto-actions .mini-btn{height:40px}
+  .btn.compact{height:36px;padding:0 15px;font-size:12.5px;border-radius:10px}
+
+  /* 折叠配置摘要 */
+  .config-summary .card-head{margin-bottom:10px}
+  .card-title-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .summary-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .summary-grid{
+    display:grid;grid-template-columns:minmax(180px,1fr) minmax(160px,.8fr) minmax(280px,2.2fr);
+    gap:10px;align-items:stretch
+  }
+  .summary-item{
+    border:1px solid var(--line);background:rgba(15,22,38,.5);border-radius:12px;
+    padding:10px 12px;display:flex;flex-direction:column;gap:4px;min-width:0
+  }
+  .summary-label{font-size:11px;color:var(--faint);letter-spacing:.03em}
+  .summary-item strong{font-size:12.5px;color:#dbe5f8;font-weight:550;word-break:break-all;line-height:1.5}
+  .group-chips{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+  .group-chip{
+    display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;border-radius:9px;
+    border:1px solid var(--line);background:rgba(10,17,32,.55);padding:4px 9px;font-size:11.5px;color:var(--muted)
+  }
+  .group-chip b{color:#dbe6fb;font-weight:600}
+  .group-chip em{font-style:normal;color:var(--faint);font-size:11px}
+  .group-chip .on{color:#6ee7b7}
+  .group-chip .off{color:#ff9aa8}
+  .auto-status-box{margin-top:10px;padding-top:10px;border-top:1px dashed rgba(148,163,184,.14)}
+  .auto-summary-line{font-size:12.5px;color:#b9c5df}
+  .auto-group-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+  .auto-group-row{
+    display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-radius:9px;
+    background:rgba(10,17,32,.42);border:1px solid rgba(148,163,184,.1);padding:6px 10px;font-size:11.8px
+  }
+  .auto-group-name{color:#dbe6fb;font-weight:600}
+  .auto-group-text{color:var(--faint);flex:1 1 240px;line-height:1.55}
+
+  /* 配置弹窗 */
+  .modal-backdrop{
+    position:fixed;inset:0;z-index:60;background:rgba(2,6,15,.7);backdrop-filter:blur(6px);
+    display:flex;align-items:flex-start;justify-content:center;padding:5vh 18px 24px;overflow:auto
+  }
+  .modal{
+    width:min(920px,100%);border:1px solid var(--line-strong);border-radius:18px;
+    background:linear-gradient(180deg,rgba(17,25,43,.99),rgba(11,17,32,.99));
+    box-shadow:0 30px 80px rgba(0,0,0,.6);overflow:hidden
+  }
+  .modal-head{
+    display:flex;align-items:flex-start;justify-content:space-between;gap:14px;
+    padding:20px 22px 14px;border-bottom:1px solid var(--line)
+  }
+  .modal-head h3{margin:0;font-size:17px}
+  .modal-sub{margin:5px 0 0;color:var(--muted);font-size:12.5px}
+  .modal-close{
+    border:1px solid var(--line);background:rgba(10,17,32,.5);color:var(--muted);
+    width:32px;height:32px;border-radius:9px;font-size:19px;line-height:1;cursor:pointer;flex:0 0 auto
+  }
+  .modal-close:hover{color:#fff;border-color:var(--line-strong)}
+  .modal-body{padding:16px 22px 4px;max-height:calc(90vh - 150px);overflow:auto}
+  .modal-section{margin-top:0;padding:16px}
+  .modal-section + .modal-section{margin-top:14px}
+  .modal-foot{
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 22px 18px;
+    border-top:1px solid var(--line);background:rgba(10,17,32,.35)
+  }
+  .modal-foot .btn{height:38px;padding:0 18px;font-size:13px}
+  .group-add-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .group-add-row select.s2-input{width:min(360px,100%);height:36px;font-size:12.5px;background-position:calc(100% - 16px) 15px,calc(100% - 11px) 15px}
+  .group-add-row .mini-btn{height:36px}
+  .group-editor{display:flex;flex-direction:column;gap:10px}
+  .group-empty{
+    border:1px dashed var(--line-strong);border-radius:12px;padding:16px;text-align:center;
+    color:var(--faint);font-size:12.5px;background:rgba(10,17,32,.25)
+  }
+  .group-row{border:1px solid var(--line);border-radius:13px;background:rgba(10,17,32,.45);padding:12px 13px}
+  .group-row-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .group-row-head strong{font-size:13.5px;color:#e2e9f8;font-weight:600}
+  .group-row-head .group-remove{margin-left:auto}
+  .group-row-fields{display:grid;grid-template-columns:minmax(110px,.8fr) minmax(170px,1.3fr) minmax(120px,.8fr);gap:10px;align-items:end}
+  .group-row-fields .toggle-field{min-height:40px;padding:7px 10px;flex:none}
+  .group-row-fields input[type=number]{height:38px}
 
   /* Sub2 账号表 */
+  .group-filter{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);font-weight:550}
+  .group-filter select.s2-input{width:250px;height:34px;font-size:12.5px;background-position:calc(100% - 16px) 14px,calc(100% - 11px) 14px}
   .sub2-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .sub2-filters input[type=text]{width:220px;height:34px;font-size:12.5px}
   .sub2-filters select.s2-input{width:150px;height:34px;font-size:12.5px;background-position:calc(100% - 16px) 14px,calc(100% - 11px) 14px}
@@ -361,11 +443,20 @@
     .tab{min-width:190px;flex:1}
     .side-note{display:none}
     .settings-grid{grid-template-columns:1fr 1fr}
+    .summary-grid{grid-template-columns:1fr 1fr}
+    .summary-grid .summary-item:last-child{grid-column:1/-1}
   }
   @media(max-width:680px){
     .app{padding:16px 12px 80px}
     .pane{padding:18px 14px}
-    .settings-grid{grid-template-columns:1fr}
+    .settings-grid,.modal-settings-grid{grid-template-columns:1fr}
+    .summary-grid{grid-template-columns:1fr}
+    .summary-grid .summary-item:last-child{grid-column:auto}
+    .group-row-fields{grid-template-columns:1fr}
+    .group-filter{width:100%}
+    .group-filter select.s2-input{width:100%;flex:1}
+    .modal-backdrop{padding:12px 8px 20px}
+    .modal-head,.modal-body,.modal-foot{padding-left:14px;padding-right:14px}
     .sub2-table{min-width:860px}
     .sub2-filters input[type=text]{width:100%}
     .topbar{align-items:flex-start}
@@ -532,55 +623,38 @@
           </div>
         </div>
 
-        <div class="card">
+        <div class="card config-summary">
           <div class="card-head">
-            <h3>连接配置</h3>
-            <span class="hint">配置保存在服务端，仅管理员可见</span>
-          </div>
-          <div class="settings-grid">
-            <label class="field">sub2api 地址
-              <input id="sub2-base" type="text" placeholder="https://code.aicodeme.xyz" autocomplete="off" />
-            </label>
-            <label class="field">管理 Key（adm_sc_ 开头）
-              <input id="sub2-key" type="password" placeholder="留空保持已保存的 Key" autocomplete="new-password" />
-            </label>
-            <label class="field">默认分组
-              <select id="sub2-group" class="s2-input"><option value="0">全部授权分组</option></select>
-            </label>
-            <label class="field">导入并发数
-              <input id="sub2-concurrency" type="number" min="1" max="200" step="1" value="3" />
-            </label>
-          </div>
-          <div class="settings-foot">
-            <button class="btn blue" id="sub2-save" type="button">保存设置</button>
-            <button class="mini-btn" id="sub2-test" type="button">测试连接</button>
-            <button class="mini-btn" id="sub2-clear-key" type="button">清除已保存 Key</button>
-            <span class="status" id="sub2-setting-status"></span>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h3>自动重登错误账号</h3>
-            <span class="hint">后台定时检测 Sub2 错误账号并自动重登恢复</span>
-          </div>
-          <div class="auto-grid">
-            <label class="toggle-field">
-              <input type="checkbox" id="sub2-auto-enabled" checked />
-              <span>
-                <strong>开启自动检测与重登</strong>
-                <small>默认开启，发现 error 且备注有效的账号会自动重登并写回凭证</small>
-              </span>
-            </label>
-            <label class="field auto-interval">检测间隔（分钟）
-              <input id="sub2-auto-interval" type="number" min="1" max="1440" step="1" value="30" />
-            </label>
-            <div class="auto-actions">
-              <button class="btn blue" id="sub2-auto-save" type="button">保存自动设置</button>
-              <button class="mini-btn" id="sub2-auto-run" type="button">立即检测一次</button>
+            <div class="card-title-line">
+              <h3>Sub2 连接与分组配置</h3>
+              <span class="hint">配置已收起，点击右侧按钮在弹窗中编辑</span>
+            </div>
+            <div class="summary-actions">
+              <button class="mini-btn" id="sub2-test" type="button">测试连接</button>
+              <button class="btn blue compact" id="sub2-open-config" type="button">配置连接与分组</button>
             </div>
           </div>
-          <div class="status" id="status-sub2-auto" style="margin-top:12px;line-height:1.75"></div>
+          <div class="summary-grid">
+            <div class="summary-item">
+              <span class="summary-label">sub2api 地址</span>
+              <strong id="sub2-summary-base">未配置</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">管理 Key</span>
+              <strong id="sub2-summary-key">未配置</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">已配置分组</span>
+              <div id="sub2-summary-groups" class="group-chips"><span class="status">尚未配置分组</span></div>
+            </div>
+          </div>
+          <div class="settings-foot">
+            <button class="mini-btn" id="sub2-auto-run" type="button">立即检测一次</button>
+            <span class="status" id="sub2-setting-status"></span>
+          </div>
+          <div class="auto-status-box">
+            <div class="status" id="status-sub2-auto"></div>
+          </div>
         </div>
 
         <div class="card">
@@ -589,6 +663,9 @@
             <span class="status" id="sub2-list-status"></span>
           </div>
           <div class="sub2-filters">
+            <label class="group-filter">当前分组
+              <select id="sub2-group" class="s2-input"></select>
+            </label>
             <input id="sub2-search" class="s2-input" type="text" placeholder="搜索邮箱 / 名称" />
             <select id="sub2-status-filter" class="s2-input">
               <option value="">全部状态</option>
@@ -665,7 +742,7 @@
         <div class="import-strip">
           <div class="import-info">
             <strong>未匹配的新账号？直接重登并导入</strong>
-            <span>重登成功后自动创建到当前所选分组并写入账号备注；分组内已存在的账号会自动跳过。</span>
+            <span id="sub2-import-group-hint">重登成功后自动创建到当前所选分组并写入账号备注；分组内已存在的账号会自动跳过。</span>
           </div>
           <div class="import-actions">
             <button class="btn teal" id="sub2-import" type="button">重登并导入新账号</button>
@@ -681,6 +758,58 @@
 
       <footer>gpttosub2api · 结果仅保存在内存，任务过期自动销毁 · 请勿用于任何违规用途</footer>
     </main>
+  </div>
+</div>
+
+<!-- Sub2 配置弹窗 -->
+<div class="modal-backdrop hidden" id="sub2-config-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="sub2-modal-title">
+    <div class="modal-head">
+      <div>
+        <h3 id="sub2-modal-title">Sub2 配置</h3>
+        <p class="modal-sub">地址与 Key 由所有分组共用；每个分组可单独设置导入并发、自动重登与检测间隔。</p>
+      </div>
+      <button class="modal-close" id="sub2-modal-close" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="card modal-section">
+        <div class="card-head">
+          <h3>连接配置</h3>
+          <span class="hint">配置保存在服务端，仅管理员可见</span>
+        </div>
+        <div class="settings-grid modal-settings-grid">
+          <label class="field">sub2api 地址
+            <input id="sub2-base" type="text" placeholder="https://code.aicodeme.xyz" autocomplete="off" />
+          </label>
+          <label class="field">管理 Key（adm_sc_ 开头）
+            <input id="sub2-key" type="password" placeholder="留空保持已保存的 Key" autocomplete="new-password" />
+          </label>
+        </div>
+        <div class="settings-foot">
+          <button class="mini-btn" id="sub2-modal-test" type="button">测试连接 / 刷新分组</button>
+          <button class="mini-btn" id="sub2-clear-key" type="button">清除已保存 Key</button>
+          <span class="status" id="sub2-modal-connect-status"></span>
+        </div>
+      </div>
+
+      <div class="card modal-section">
+        <div class="card-head">
+          <h3>分组配置</h3>
+          <span class="hint">可添加多个授权分组，每个分组独立配置</span>
+        </div>
+        <div class="group-add-row">
+          <select id="sub2-group-add-select" class="s2-input"><option value="0">先测试连接获取授权分组</option></select>
+          <button class="mini-btn accent" id="sub2-group-add" type="button">添加分组</button>
+        </div>
+        <div id="sub2-groups-editor" class="group-editor"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="status" id="sub2-modal-status"></span>
+      <span class="filters-spacer"></span>
+      <button class="mini-btn" id="sub2-modal-cancel" type="button">取消</button>
+      <button class="btn blue" id="sub2-modal-save" type="button">保存配置</button>
+    </div>
   </div>
 </div>
 
@@ -733,6 +862,8 @@ let sub2Accounts = [];
 let sub2Selected = new Set();
 let sub2Initialized = false;
 let sub2FinishedJob = "";
+let sub2AvailableGroups = [];
+let sub2DraftGroups = [];
 
 const $ = (id) => document.getElementById(id);
 
@@ -947,20 +1078,84 @@ function sub2GroupId(){
   return Number($("sub2-group").value || 0);
 }
 
-function applySub2Groups(groups, preferred){
+function groupLabel(group){
+  const gid = Number((group && group.group_id) || 0);
+  const name = String((group && group.name) || "").trim();
+  return name || (gid ? `分组 #${gid}` : "全部授权分组");
+}
+
+function configuredSub2Groups(){
+  return (sub2Settings && sub2Settings.groups) || [];
+}
+
+function applySub2Groups(preferred){
   const sel = $("sub2-group");
-  const current = Number(preferred ?? (sel.value || (sub2Settings && sub2Settings.group_id) || 0));
-  let html = '<option value="0">全部授权分组</option>';
-  const seen = new Set();
-  (groups || []).forEach((g) => {
-    const id = Number(g.id || 0);
-    if (!id) return;
-    seen.add(id);
-    html += `<option value="${id}">${esc(g.name || ("分组 " + id))}（#${id}）</option>`;
+  const groups = configuredSub2Groups();
+  const previous = Number(sel.value || 0);
+  let current;
+  if (preferred === undefined || preferred === null){
+    const configuredIds = groups.map((g) => Number(g.group_id));
+    if (previous > 0 && configuredIds.includes(previous)){
+      current = previous;
+    } else if (previous === 0 && sel.options.length && sel.dataset.touched === "1"){
+      current = 0;
+    } else {
+      current = Number((sub2Settings && sub2Settings.group_id) || (groups[0] && groups[0].group_id) || 0);
+    }
+  } else {
+    current = Number(preferred || 0);
+  }
+  let html = "";
+  groups.forEach((g) => {
+    const gid = Number(g.group_id || 0);
+    if (!gid) return;
+    html += `<option value="${gid}">${esc(groupLabel(g))}（#${gid}） · 并发 ${Number(g.import_concurrency) || 3}</option>`;
   });
-  if (current > 0 && !seen.has(current)) html += `<option value="${current}">分组 #${current}</option>`;
+  html += '<option value="0">全部授权分组</option>';
+  if (current > 0 && !groups.some((g) => Number(g.group_id) === current)){
+    html += `<option value="${current}">分组 #${current}</option>`;
+  }
   sel.innerHTML = html;
-  sel.value = String(current > 0 ? current : 0);
+  sel.value = String(current);
+}
+
+function updateImportGroupHint(){
+  const hint = $("sub2-import-group-hint");
+  if (!hint) return;
+  const gid = sub2GroupId();
+  const group = configuredSub2Groups().find((g) => Number(g.group_id) === gid);
+  if (group){
+    hint.textContent = `重登成功后自动创建到「${groupLabel(group)}」（#${gid}），导入并发 ${Number(group.import_concurrency) || 3}，并写入账号备注；分组内已存在的账号会自动跳过。`;
+  } else if (gid > 0){
+    const fallback = Number((sub2Settings && sub2Settings.import_concurrency) || 3);
+    hint.textContent = `当前分组 #${gid} 未在分组配置中，导入并发使用默认值 ${fallback}；分组内已存在的账号会自动跳过。`;
+  } else {
+    hint.textContent = "请先在上方「当前分组」选择具体分组后再导入；分组内已存在的账号会自动跳过。";
+  }
+}
+
+function renderSub2Summary(){
+  const data = sub2Settings || {};
+  $("sub2-summary-base").textContent = data.base_url || "未配置";
+  $("sub2-summary-key").textContent = data.key_configured ? (data.key_masked || "已配置") : "未配置";
+  const box = $("sub2-summary-groups");
+  const groups = data.groups || [];
+  if (!groups.length){
+    box.innerHTML = '<span class="status">尚未配置分组</span>';
+    return;
+  }
+  box.innerHTML = groups.map((g) => {
+    const gid = Number(g.group_id || 0);
+    const auto = !!g.auto_relogin_enabled;
+    return `<span class="group-chip"><b>${esc(groupLabel(g))}</b><em>#${gid}</em><span>并发 ${Number(g.import_concurrency) || 3}</span><span class="${auto ? "on" : "off"}">自动重登${auto ? "开" : "关"}${auto ? ` · ${Number(g.auto_relogin_interval_minutes) || 30} 分钟` : ""}</span></span>`;
+  }).join("");
+}
+
+function applyKeyPlaceholder(){
+  const configured = !!(sub2Settings && sub2Settings.key_configured);
+  $("sub2-key").placeholder = configured
+    ? `已保存：${sub2Settings.key_masked}（留空保持不变）`
+    : "adm_sc_...";
 }
 
 async function loadSub2Settings(){
@@ -970,56 +1165,45 @@ async function loadSub2Settings(){
   sub2Settings = data;
   $("sub2-base").value = data.base_url || "";
   $("sub2-key").value = "";
-  $("sub2-key").placeholder = data.key_configured
-    ? `已保存：${data.key_masked}（留空保持不变）`
-    : "adm_sc_...";
-  $("sub2-concurrency").value = data.import_concurrency || 3;
-  applySub2Groups([], data.group_id || 0);
+  applyKeyPlaceholder();
+  renderSub2Summary();
+  applySub2Groups();
+  updateImportGroupHint();
   if (data.key_configured){
-    setStatus("sub2-setting-status", `已配置${data.base_url ? "：" + data.base_url : ""}`, "ok");
+    setStatus("sub2-setting-status", `已配置${data.base_url ? "：" + data.base_url : ""}，共 ${(data.groups || []).length} 个分组`, "ok");
   } else {
-    setStatus("sub2-setting-status", "请填写地址和受限管理 Key 后保存", "");
+    setStatus("sub2-setting-status", "请点击「配置连接与分组」填写地址和受限管理 Key", "");
   }
-  return data;
-}
-
-async function saveSub2Settings(clearKey){
-  const base = $("sub2-base").value.trim();
-  const key = $("sub2-key").value.trim();
-  const concurrency = Number($("sub2-concurrency").value);
-  if (!base) throw new Error("请填写 sub2api 地址");
-  if (!clearKey && !key && !(sub2Settings && sub2Settings.key_configured)) throw new Error("请填写管理 Key");
-  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 200) throw new Error("导入并发数需为 1-200 的整数");
-  setStatus("sub2-setting-status", "保存中…", "");
-  const data = await sub2Json("/api/sub2/settings", {
-    base_url: base,
-    admin_key: clearKey ? "" : key,
-    group_id: Number($("sub2-group").value || 0),
-    clear_key: !!clearKey,
-    import_concurrency: concurrency,
-  });
-  sub2Settings = data;
-  $("sub2-key").value = "";
-  $("sub2-key").placeholder = data.key_configured
-    ? `已保存：${data.key_masked}（留空保持不变）`
-    : "adm_sc_...";
-  if (data.import_concurrency) $("sub2-concurrency").value = data.import_concurrency;
-  setStatus("sub2-setting-status", clearKey ? "已清除保存的 Key" : "设置已保存", "ok");
   return data;
 }
 
 async function testSub2(){
   setStatus("sub2-setting-status", "测试连接中…", "");
-  const result = await sub2Json("/api/sub2/test", {group_id: Number($("sub2-group").value || 0)});
-  if (result.settings) sub2Settings = result.settings;
-  const preferred = Number($("sub2-group").value || 0)
-    || Number((sub2Settings && sub2Settings.group_id) || 0)
-    || Number(result.group_id || 0);
-  applySub2Groups(result.groups || [], preferred);
-  const groupInfo = result.group_id ? `分组 #${result.group_id}` : "全部授权分组";
-  const warn = (result.warnings || []).length ? "；" + result.warnings.join("；") : "";
-  setStatus("sub2-setting-status", `连接成功：${groupInfo}，可见账号 ${result.total} 个${warn}`, "ok");
-  return result;
+  try {
+    const result = await sub2Json("/api/sub2/test", {group_id: sub2GroupId()});
+    if (result.settings){
+      sub2Settings = result.settings;
+      if (result.groups && result.settings.groups){
+        const names = new Map((result.groups || []).map((g) => [Number(g.id || 0), String(g.name || "")]));
+        result.settings.groups.forEach((g) => {
+          const name = names.get(Number(g.group_id));
+          if (name) g.name = name;
+        });
+      }
+      renderSub2Summary();
+      applyKeyPlaceholder();
+      applySub2Groups();
+      updateImportGroupHint();
+    }
+    const groupInfo = result.group_id ? `分组 #${result.group_id}` : "全部授权分组";
+    const warn = (result.warnings || []).length ? "；" + result.warnings.join("；") : "";
+    const groupCount = (result.groups || []).length;
+    setStatus("sub2-setting-status", `连接成功：${groupInfo}，可见账号 ${result.total || 0} 个${groupCount ? `，授权分组 ${groupCount} 个` : ""}${warn}`, "ok");
+    return result;
+  } catch(err) {
+    setStatus("sub2-setting-status", err.message, "error");
+    throw err;
+  }
 }
 
 async function loadSub2Accounts(){
@@ -1162,7 +1346,7 @@ async function startSub2Import(){
   }
   const groupId = sub2GroupId();
   if (!groupId){
-    setStatus("status-sub2-import", "请先在连接配置中选择默认分组", "error");
+    setStatus("status-sub2-import", "请先在「当前分组」选择具体分组", "error");
     return;
   }
   const btn = $("sub2-import");
@@ -1318,26 +1502,282 @@ function formatTimestamp(ts){
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+function renderGroupAddSelect(){
+  const sel = $("sub2-group-add-select");
+  const existing = new Set(sub2DraftGroups.map((g) => Number(g.group_id)));
+  const options = (sub2AvailableGroups || []).filter((g) => !existing.has(Number(g.id || 0)));
+  if (!options.length){
+    sel.innerHTML = `<option value="0">${(sub2AvailableGroups || []).length ? "没有更多可添加的授权分组" : "先测试连接获取授权分组"}</option>`;
+    sel.disabled = true;
+    return;
+  }
+  sel.disabled = false;
+  sel.innerHTML = options.map((g) => {
+    const id = Number(g.id || 0);
+    return `<option value="${id}">${esc(g.name || ("分组 #" + id))}（#${id}）</option>`;
+  }).join("");
+}
+
+function renderGroupsEditor(){
+  const box = $("sub2-groups-editor");
+  if (!sub2DraftGroups.length){
+    box.innerHTML = '<div class="group-empty">尚未配置分组：先点击上方「测试连接 / 刷新分组」获取授权分组，再从上方选择并添加。</div>';
+    renderGroupAddSelect();
+    return;
+  }
+  box.innerHTML = sub2DraftGroups.map((g) => {
+    const gid = Number(g.group_id || 0);
+    const auto = !!g.auto_relogin_enabled;
+    return `<div class="group-row" data-group-id="${gid}">
+      <div class="group-row-head">
+        <strong>${esc(groupLabel(g))}</strong>
+        <span class="pill">#${gid}</span>
+        <button class="row-btn danger group-remove" type="button" data-group-id="${gid}">移除</button>
+      </div>
+      <div class="group-row-fields">
+        <label class="field">导入并发
+          <input class="group-concurrency" type="number" min="1" max="200" step="1" value="${Number(g.import_concurrency) || 3}" />
+        </label>
+        <label class="toggle-field group-toggle">
+          <input type="checkbox" class="group-auto-enabled" ${auto ? "checked" : ""} />
+          <span>
+            <strong>自动重登</strong>
+            <small>定时检测 error 账号并自动重登</small>
+          </span>
+        </label>
+        <label class="field">检测间隔（分钟）
+          <input class="group-auto-interval" type="number" min="1" max="1440" step="1" value="${Number(g.auto_relogin_interval_minutes) || 30}" />
+        </label>
+      </div>
+    </div>`;
+  }).join("");
+  renderGroupAddSelect();
+}
+
+function collectGroupEditor(){
+  const rows = [...document.querySelectorAll("#sub2-groups-editor .group-row")];
+  return rows.map((row) => {
+    const gid = Number(row.dataset.groupId || 0);
+    const previous = sub2DraftGroups.find((g) => Number(g.group_id) === gid) || {};
+    const available = (sub2AvailableGroups || []).find((g) => Number(g.id || 0) === gid);
+    const concurrency = Number(row.querySelector(".group-concurrency").value);
+    const interval = Number(row.querySelector(".group-auto-interval").value);
+    return {
+      group_id: gid,
+      name: (available && available.name) || previous.name || "",
+      import_concurrency: Number.isFinite(concurrency) ? concurrency : NaN,
+      auto_relogin_enabled: !!row.querySelector(".group-auto-enabled").checked,
+      auto_relogin_interval_minutes: Number.isFinite(interval) ? interval : NaN,
+    };
+  });
+}
+
+function syncDraftGroupNames(){
+  sub2DraftGroups.forEach((draft) => {
+    const available = (sub2AvailableGroups || []).find((g) => Number(g.id || 0) === Number(draft.group_id));
+    if (available && available.name) draft.name = available.name;
+  });
+}
+
+function openSub2Modal(){
+  if (!sub2Settings){
+    setStatus("sub2-setting-status", "设置尚未加载完成，请稍后再试", "error");
+    return;
+  }
+  $("sub2-base").value = sub2Settings.base_url || "";
+  $("sub2-key").value = "";
+  applyKeyPlaceholder();
+  sub2DraftGroups = configuredSub2Groups().map((g) => ({...g}));
+  sub2AvailableGroups = [];
+  renderGroupsEditor();
+  setStatus("sub2-modal-status", "", "");
+  setStatus("sub2-modal-connect-status", "", "");
+  $("sub2-config-modal").classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+  if (sub2Settings.base_url && sub2Settings.key_configured){
+    modalTestConnection().catch(() => {});
+  }
+}
+
+function closeSub2Modal(){
+  $("sub2-config-modal").classList.add("hidden");
+  document.body.style.overflow = "";
+}
+
+async function modalTestConnection(){
+  const base = $("sub2-base").value.trim();
+  const key = $("sub2-key").value.trim();
+  if (!base) throw new Error("请填写 sub2api 地址");
+  if (!key && !(sub2Settings && sub2Settings.key_configured)) throw new Error("请填写管理 Key");
+  if (document.querySelectorAll("#sub2-groups-editor .group-row").length){
+    const draft = collectGroupEditor();
+    if (draft.every((g) => Number.isInteger(g.import_concurrency) && Number.isInteger(g.auto_relogin_interval_minutes))){
+      sub2DraftGroups = draft;
+    }
+  }
+  setStatus("sub2-modal-connect-status", "测试连接中…", "");
+  try {
+    const result = await sub2Json("/api/sub2/test", {base_url: base, admin_key: key, group_id: 0});
+    sub2AvailableGroups = (result.groups || [])
+      .map((g) => ({id: Number(g.id || 0), name: String(g.name || "")}))
+      .filter((g) => g.id > 0);
+    syncDraftGroupNames();
+    renderGroupsEditor();
+    const warn = (result.warnings || []).length ? "；" + result.warnings.join("；") : "";
+    setStatus("sub2-modal-connect-status", `连接成功：授权分组 ${sub2AvailableGroups.length} 个，可见账号 ${result.total || 0} 个${warn}`, "ok");
+    return result;
+  } catch(err) {
+    setStatus("sub2-modal-connect-status", err.message, "error");
+    throw err;
+  }
+}
+
+function addDraftGroup(){
+  const sel = $("sub2-group-add-select");
+  const gid = Number(sel.value || 0);
+  if (!gid) return;
+  if (document.querySelectorAll("#sub2-groups-editor .group-row").length){
+    const draft = collectGroupEditor();
+    if (draft.every((g) => Number.isInteger(g.import_concurrency) && Number.isInteger(g.auto_relogin_interval_minutes))){
+      sub2DraftGroups = draft;
+    }
+  }
+  if (sub2DraftGroups.some((g) => Number(g.group_id) === gid)) return;
+  const available = (sub2AvailableGroups || []).find((g) => Number(g.id || 0) === gid) || {};
+  const fallback = sub2DraftGroups[0] || {};
+  sub2DraftGroups.push({
+    group_id: gid,
+    name: available.name || `分组 #${gid}`,
+    import_concurrency: Number(fallback.import_concurrency) || Number((sub2Settings && sub2Settings.import_concurrency) || 3),
+    auto_relogin_enabled: true,
+    auto_relogin_interval_minutes: Number(fallback.auto_relogin_interval_minutes) || 30,
+  });
+  renderGroupsEditor();
+}
+
+function removeDraftGroup(gid){
+  const draft = collectGroupEditor();
+  if (draft.length && draft.every((g) => Number.isInteger(g.import_concurrency) && Number.isInteger(g.auto_relogin_interval_minutes))){
+    sub2DraftGroups = draft;
+  }
+  sub2DraftGroups = sub2DraftGroups.filter((g) => Number(g.group_id) !== Number(gid));
+  renderGroupsEditor();
+}
+
+async function saveSub2ConfigFromModal(){
+  const btn = $("sub2-modal-save");
+  btn.disabled = true;
+  setStatus("sub2-modal-status", "保存中…", "");
+  try {
+    const base = $("sub2-base").value.trim();
+    const key = $("sub2-key").value.trim();
+    if (!base) throw new Error("请填写 sub2api 地址");
+    if (!key && !(sub2Settings && sub2Settings.key_configured)) throw new Error("请填写管理 Key");
+    const groups = collectGroupEditor();
+    const seen = new Set();
+    for (const g of groups){
+      if (!Number.isInteger(g.group_id) || g.group_id <= 0) throw new Error("分组 ID 无效");
+      if (seen.has(g.group_id)) throw new Error(`分组 #${g.group_id} 重复配置`);
+      seen.add(g.group_id);
+      if (!Number.isInteger(g.import_concurrency) || g.import_concurrency < 1 || g.import_concurrency > 200){
+        throw new Error(`${groupLabel(g)} 的导入并发需为 1-200 的整数`);
+      }
+      if (!Number.isInteger(g.auto_relogin_interval_minutes) || g.auto_relogin_interval_minutes < 1 || g.auto_relogin_interval_minutes > 1440){
+        throw new Error(`${groupLabel(g)} 的检测间隔需为 1-1440 的整数`);
+      }
+    }
+    const prevGroup = sub2GroupId();
+    const data = await sub2Json("/api/sub2/settings", {
+      base_url: base,
+      admin_key: key,
+      clear_key: false,
+      groups,
+    });
+    sub2Settings = data;
+    $("sub2-key").value = "";
+    applyKeyPlaceholder();
+    renderSub2Summary();
+    const nextGroup = prevGroup > 0 ? prevGroup : Number(data.group_id || (data.groups[0] && data.groups[0].group_id) || 0);
+    applySub2Groups(nextGroup);
+    updateImportGroupHint();
+    closeSub2Modal();
+    setStatus("sub2-setting-status", "配置已保存", "ok");
+    try { await loadAutoRelogin(); } catch(err) { setStatus("status-sub2-auto", err.message, "error"); }
+    if (sub2Settings.key_configured && sub2Settings.base_url){
+      try { await testSub2(); } catch(err) { /* 状态已在 testSub2 中提示 */ }
+      try { await loadSub2Accounts(); } catch(err) { setStatus("sub2-list-status", err.message, "error"); }
+    }
+  } catch(err) {
+    setStatus("sub2-modal-status", err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function clearSub2KeyFromModal(){
+  if (!window.confirm("确定清除已保存的 sub2api 管理 Key？")) return;
+  const btn = $("sub2-clear-key");
+  btn.disabled = true;
+  setStatus("sub2-modal-connect-status", "清除中…", "");
+  try {
+    const base = $("sub2-base").value.trim() || (sub2Settings && sub2Settings.base_url) || "";
+    const data = await sub2Json("/api/sub2/settings", {
+      base_url: base,
+      admin_key: "",
+      clear_key: true,
+    });
+    sub2Settings = data;
+    $("sub2-key").value = "";
+    applyKeyPlaceholder();
+    renderSub2Summary();
+    setStatus("sub2-setting-status", "已清除保存的 Key", "ok");
+    setStatus("sub2-modal-connect-status", "已清除保存的 Key", "ok");
+  } catch(err) {
+    setStatus("sub2-modal-connect-status", err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function renderAutoStatus(data){
   if (!data) return;
-  if (typeof data.enabled === "boolean") $("sub2-auto-enabled").checked = data.enabled;
-  if (data.interval_minutes) $("sub2-auto-interval").value = data.interval_minutes;
-  const enabled = $("sub2-auto-enabled").checked;
   const st = data.status || {};
-  const parts = [];
-  if (!enabled) parts.push("自动检测已关闭");
-  if (st.last_check_at){
-    parts.push(`上次检测：${formatTimestamp(st.last_check_at)} · ${st.last_check_text || ""}`);
-  } else {
-    parts.push("尚未执行过检测");
+  const groups = st.groups || [];
+  const configured = groups.filter((g) => Number(g.group_id) > 0);
+  const container = $("status-sub2-auto");
+  if (!configured.length){
+    const head = ["尚未配置分组，请在「配置连接与分组」中添加"];
+    if (st.last_check_at){
+      head.push(`上次检测：${formatTimestamp(st.last_check_at)} · ${st.last_check_text || ""}`);
+    }
+    container.className = "status" + (st.last_check_ok === false ? " error" : "");
+    container.innerHTML = `<div class="auto-summary-line">${esc(head.join(" · "))}</div>`;
+    return;
   }
-  if (enabled && st.next_run_at) parts.push(`下次检测：${formatTimestamp(st.next_run_at)}`);
-  if (st.last_job){
-    const j = st.last_job;
-    parts.push(`最近任务：${j.finished ? "已完成" : "进行中"}，成功 ${j.ok}/${j.total}，失败 ${j.failed}`);
-  }
-  const cls = st.last_check_ok === false ? "error" : (enabled ? "ok" : "");
-  setStatus("status-sub2-auto", parts.join(" · "), cls);
+  const enabledGroups = configured.filter((g) => g.enabled);
+  const head = [];
+  head.push(enabledGroups.length
+    ? `自动重登已开启：${enabledGroups.length}/${configured.length} 个分组`
+    : "自动重登已全部关闭");
+  const rows = configured.map((g) => {
+    const label = `${groupLabel(g)}（#${g.group_id}）`;
+    const bits = [];
+    if (g.enabled && g.next_run_at) bits.push(`下次 ${formatTimestamp(g.next_run_at)}`);
+    if (g.last_check_at){
+      bits.push(`上次 ${formatTimestamp(g.last_check_at)}：${g.last_check_text || ""}`);
+    } else {
+      bits.push("尚未执行过检测");
+    }
+    if (g.last_job){
+      const j = g.last_job;
+      bits.push(`最近任务：${j.finished ? "已完成" : "进行中"}，成功 ${j.ok}/${j.total}，失败 ${j.failed}`);
+    }
+    return `<div class="auto-group-row"><span class="auto-group-name">${esc(label)}</span><span class="pill ${g.enabled ? "ok" : ""}">${g.enabled ? `自动开启 · 每 ${Number(g.interval_minutes) || 30} 分钟` : "自动关闭"}</span><span class="auto-group-text">${esc(bits.join(" · "))}</span></div>`;
+  }).join("");
+  const hasError = configured.some((g) => g.last_check_ok === false)
+    || (st.last_check_ok === false && configured.every((g) => g.last_check_at > 0));
+  container.className = "status" + (hasError ? " error" : (enabledGroups.length ? " ok" : ""));
+  container.innerHTML = `<div class="auto-summary-line">${esc(head.join(" · "))}</div><div class="auto-group-list">${rows}</div>`;
 }
 
 async function loadAutoRelogin(){
@@ -1345,30 +1785,6 @@ async function loadAutoRelogin(){
   const data = await resp.json();
   if (!resp.ok) throw new Error(data.detail || "读取自动重登设置失败");
   renderAutoStatus(data);
-  return data;
-}
-
-async function saveAutoRelogin(){
-  const interval = Number($("sub2-auto-interval").value);
-  if (!Number.isInteger(interval) || interval < 1 || interval > 1440){
-    throw new Error("检测间隔需为 1-1440 的整数（分钟）");
-  }
-  const data = await sub2Json("/api/sub2/auto/settings", {
-    enabled: $("sub2-auto-enabled").checked,
-    interval_minutes: interval,
-  });
-  renderAutoStatus(data);
-  const st = data.status || {};
-  if (st.last_check_ok === false){
-    setStatus("status-sub2-auto", `自动重登设置已保存 · ${st.last_check_text || ""}`, "error");
-  } else if (st.last_check_at){
-    const next = data.enabled && st.next_run_at ? ` · 下次检测：${formatTimestamp(st.next_run_at)}` : "";
-    setStatus("status-sub2-auto",
-      `自动重登设置已保存：${data.enabled ? "已开启" : "已关闭"}，每 ${data.interval_minutes} 分钟检测一次${next}`, "ok");
-  } else {
-    setStatus("status-sub2-auto",
-      `自动重登设置已保存：${data.enabled ? "已开启" : "已关闭"}，每 ${data.interval_minutes} 分钟检测一次`, "ok");
-  }
   return data;
 }
 
@@ -1390,10 +1806,10 @@ async function initSub2(){
   if (sub2Initialized) return;
   sub2Initialized = true;
   try {
-    try { await loadAutoRelogin(); } catch(err) { setStatus("status-sub2-auto", err.message, "error"); }
     const settings = await loadSub2Settings();
+    try { await loadAutoRelogin(); } catch(err) { setStatus("status-sub2-auto", err.message, "error"); }
     if (settings.key_configured && settings.base_url){
-      try { await testSub2(); } catch(err) { setStatus("sub2-setting-status", err.message, "error"); }
+      try { await testSub2(); } catch(err) { /* 状态已在 testSub2 中提示 */ }
       try { await loadSub2Accounts(); } catch(err) { setStatus("sub2-list-status", err.message, "error"); }
     }
   } catch(err) {
@@ -1451,15 +1867,36 @@ $("logoutBtn").addEventListener("click", async () => {
   try { await fetch("/api/auth/logout", {method: "POST"}); } catch (err) { /* ignore */ }
   window.location.href = "/login";
 });
-$("sub2-save").addEventListener("click", () => {
-  saveSub2Settings(false).then(() => testSub2().then(() => loadSub2Accounts())).catch((err) => setStatus("sub2-setting-status", err.message, "error"));
+$("sub2-open-config").addEventListener("click", openSub2Modal);
+$("sub2-modal-close").addEventListener("click", closeSub2Modal);
+$("sub2-modal-cancel").addEventListener("click", closeSub2Modal);
+$("sub2-config-modal").addEventListener("click", (event) => {
+  if (event.target === $("sub2-config-modal")) closeSub2Modal();
 });
-$("sub2-clear-key").addEventListener("click", () => {
-  if (!window.confirm("确定清除已保存的 sub2api 管理 Key？")) return;
-  saveSub2Settings(true).catch((err) => setStatus("sub2-setting-status", err.message, "error"));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("sub2-config-modal").classList.contains("hidden")) closeSub2Modal();
+});
+$("sub2-modal-test").addEventListener("click", () => {
+  modalTestConnection().catch(() => {});
+});
+$("sub2-clear-key").addEventListener("click", clearSub2KeyFromModal);
+$("sub2-modal-save").addEventListener("click", saveSub2ConfigFromModal);
+$("sub2-group-add").addEventListener("click", addDraftGroup);
+$("sub2-groups-editor").addEventListener("click", (event) => {
+  const btn = event.target.closest(".group-remove");
+  if (!btn) return;
+  removeDraftGroup(Number(btn.dataset.groupId || 0));
+});
+$("sub2-group").addEventListener("change", () => {
+  $("sub2-group").dataset.touched = "1";
+  sub2Selected.clear();
+  updateImportGroupHint();
+  if (sub2Settings && sub2Settings.key_configured){
+    loadSub2Accounts().catch((err) => setStatus("sub2-list-status", err.message, "error"));
+  }
 });
 $("sub2-test").addEventListener("click", () => {
-  testSub2().then(() => loadSub2Accounts()).catch((err) => setStatus("sub2-setting-status", err.message, "error"));
+  testSub2().then(() => loadSub2Accounts()).catch(() => {});
 });
 $("sub2-refresh").addEventListener("click", () => {
   loadSub2Accounts().catch((err) => setStatus("sub2-list-status", err.message, "error"));
@@ -1521,9 +1958,6 @@ $("sub2-export").addEventListener("click", exportSub2Notes);
 $("sub2-export-txt").addEventListener("click", exportSub2Txt);
 $("sub2-export-sub2").addEventListener("click", exportSub2Formats);
 $("sub2-import").addEventListener("click", startSub2Import);
-$("sub2-auto-save").addEventListener("click", () => {
-  saveAutoRelogin().catch((err) => setStatus("status-sub2-auto", err.message, "error"));
-});
 $("sub2-auto-run").addEventListener("click", runAutoReloginNow);
 $("sub2-relogin-error").addEventListener("click", () => startSub2Relogin("error"));
 $("sub2-relogin-selected").addEventListener("click", () => startSub2Relogin("selected"));
